@@ -1,0 +1,14 @@
+## Build artifacts
+**/bin/
+**/obj/
+
+## .NET
+*.user
+*.suo
+
+## Docker
+.env
+
+## OS
+.DS_Store
+Thumbs.db

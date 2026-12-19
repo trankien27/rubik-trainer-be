@@ -1,0 +1,79 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+using RubikTrainer.Api.Services;
+
+namespace RubikTrainer.Api.Hubs;
+
+[Authorize]
+public class SoloHub(SoloRoomManager roomManager) : Hub
+{
+    private Guid CurrentUserId => Guid.Parse(Context.User!.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private string CurrentDisplayName =>
+        Context.User?.FindFirst("displayName")?.Value
+        ?? Context.User?.Identity?.Name
+        ?? "Cuber";
+
+    public async Task<SoloRoomSnapshot> CreateRoom(string format)
+    {
+        var snapshot = roomManager.CreateRoom(CurrentUserId, CurrentDisplayName, Context.ConnectionId, format);
+        await Groups.AddToGroupAsync(Context.ConnectionId, snapshot.RoomCode);
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        return snapshot;
+    }
+
+    public async Task<SoloRoomSnapshot> JoinRoom(string roomCode)
+    {
+        var (snapshot, error) = roomManager.JoinRoom(roomCode, CurrentUserId, CurrentDisplayName, Context.ConnectionId);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể tham gia phòng.");
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, snapshot.RoomCode);
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        return snapshot;
+    }
+
+    public async Task UpdateStatus(string roomCode, string status)
+    {
+        var snapshot = roomManager.UpdatePlayerStatus(roomCode, CurrentUserId, status);
+        if (snapshot is not null)
+        {
+            await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        }
+    }
+
+    public async Task SubmitSolve(string roomCode, int rawMs, string penalty)
+    {
+        var (snapshot, error) = await roomManager.SubmitSolveAsync(roomCode, CurrentUserId, rawMs, penalty);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể gửi kết quả.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+    }
+
+    public async Task LeaveRoom(string roomCode)
+    {
+        var (code, snapshot) = roomManager.HandleLeaveOrDisconnect(Context.ConnectionId, CurrentUserId);
+        if (code is not null)
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, code);
+            if (snapshot is not null)
+            {
+                await Clients.Group(code).SendAsync("RoomStateUpdated", snapshot);
+            }
+        }
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (Context.User?.Identity?.IsAuthenticated == true)
+        {
+            var (code, snapshot) = roomManager.HandleLeaveOrDisconnect(Context.ConnectionId, CurrentUserId);
+            if (code is not null && snapshot is not null)
+            {
+                await Clients.Group(code).SendAsync("RoomStateUpdated", snapshot);
+            }
+        }
+        await base.OnDisconnectedAsync(exception);
+    }
+}

@@ -1,0 +1,37 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.IdentityModel.Tokens;
+using RubikTrainer.Api.Models;
+
+namespace RubikTrainer.Api.Services;
+
+public class JwtService(IConfiguration config)
+{
+    public string GenerateToken(User user)
+    {
+        var key = config["Jwt:Key"] ?? "RubikTrainerSuperSecretDevKey_ChangeInProduction_2026!";
+        var issuer = config["Jwt:Issuer"] ?? "RubikTrainer";
+        var audience = config["Jwt:Audience"] ?? "RubikTrainerClient";
+
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Name, user.Username),
+            new Claim("displayName", user.DisplayName),
+            new Claim(ClaimTypes.Email, user.Email)
+        };
+
+        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));
+        var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
+
+        var token = new JwtSecurityToken(
+            issuer: issuer,
+            audience: audience,
+            claims: claims,
+            expires: DateTime.UtcNow.AddDays(14),
+            signingCredentials: credentials);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+}

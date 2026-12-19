@@ -1,0 +1,14 @@
+## .NET Build artifacts
+**/bin/
+**/obj/
+*.user
+*.suo
+.vs/
+
+## Secrets & local env
+.env
+appsettings.Development.json
+
+## OS
+.DS_Store
+Thumbs.db

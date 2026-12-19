@@ -1,0 +1,98 @@
+namespace RubikTrainer.Api.DTOs;
+
+public record RegisterRequest(string Email, string Username, string DisplayName, string Password);
+public record LoginRequest(string EmailOrUsername, string Password);
+public record UserDto(Guid Id, string Email, string Username, string DisplayName, DateTime CreatedAt);
+public record AuthResponse(string Token, UserDto User);
+
+public record CreateSessionRequest(string Name, string EventType = "333");
+public record UpdateSessionRequest(string Name);
+public record SessionDto(Guid Id, string Name, string EventType, bool IsDefault, int SolveCount, DateTime CreatedAt);
+
+public record CreateSolveRequest(
+    Guid SessionId,
+    int RawMs,
+    string Penalty,
+    string Scramble,
+    string? Comment);
+
+public record UpdateSolveRequest(string Penalty, string? Comment);
+
+public record SolveDto(
+    Guid Id,
+    Guid SessionId,
+    string EventType,
+    int RawMs,
+    string Penalty,
+    int? EffectiveMs,
+    string Scramble,
+    string? Comment,
+    int? Ao5Ms,
+    bool Ao5Dnf,
+    int? Ao12Ms,
+    bool Ao12Dnf,
+    DateTime CreatedAt);
+
+public record SessionStatsDto(
+    int TotalSolves,
+    int ValidSolves,
+    int? BestSingleMs,
+    int? WorstSingleMs,
+    int? MeanMs,
+    int? CurrentAo5Ms,
+    bool CurrentAo5Dnf,
+    int? BestAo5Ms,
+    int? CurrentAo12Ms,
+    bool CurrentAo12Dnf,
+    int? BestAo12Ms,
+    int? CurrentAo50Ms,
+    bool CurrentAo50Dnf);
+
+public record SessionSolvesResponse(SessionStatsDto Stats, List<SolveDto> Solves);
+
+public record PersonalRecordEntryDto(Guid SolveId, int TimeMs, string Scramble, string SessionName, DateTime CreatedAt);
+
+public record PersonalLeaderboardDto(
+    string EventType,
+    int TotalSolves,
+    int SoloWins,
+    int SoloLosses,
+    int? BestSingleMs,
+    int? BestAo5Ms,
+    int? BestAo12Ms,
+    List<PersonalRecordEntryDto> TopSingles,
+    List<PersonalRecordEntryDto> TopAo5,
+    List<PersonalRecordEntryDto> TopAo12);
+
+public record GlobalLeaderboardEntryDto(
+    int Rank,
+    Guid UserId,
+    string Username,
+    string DisplayName,
+    int TimeMs,
+    int TotalSolves,
+    int SoloWins,
+    DateTime UpdatedAt);
+
+public record MatchHistoryRoundDto(
+    int RoundNumber,
+    string Scramble,
+    int? P1EffectiveMs,
+    string P1Penalty,
+    int? P2EffectiveMs,
+    string P2Penalty,
+    Guid? WinnerId);
+
+public record MatchHistoryDto(
+    Guid Id,
+    string RoomCode,
+    string Format,
+    string Status,
+    string Player1Name,
+    string Player2Name,
+    int Player1Score,
+    int Player2Score,
+    Guid? WinnerId,
+    DateTime CreatedAt,
+    DateTime? FinishedAt,
+    List<MatchHistoryRoundDto> Rounds);
