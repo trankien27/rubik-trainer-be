@@ -53,7 +53,7 @@ public class SoloHub(SoloRoomManager roomManager) : Hub
 
     public async Task LeaveRoom(string roomCode)
     {
-        var (code, snapshot) = roomManager.HandleLeaveOrDisconnect(Context.ConnectionId, CurrentUserId);
+        var (code, snapshot) = roomManager.HandleExplicitLeave(Context.ConnectionId, CurrentUserId);
         if (code is not null)
         {
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, code);
@@ -68,11 +68,7 @@ public class SoloHub(SoloRoomManager roomManager) : Hub
     {
         if (Context.User?.Identity?.IsAuthenticated == true)
         {
-            var (code, snapshot) = roomManager.HandleLeaveOrDisconnect(Context.ConnectionId, CurrentUserId);
-            if (code is not null && snapshot is not null)
-            {
-                await Clients.Group(code).SendAsync("RoomStateUpdated", snapshot);
-            }
+            roomManager.HandleDisconnect(Context.ConnectionId, CurrentUserId);
         }
         await base.OnDisconnectedAsync(exception);
     }

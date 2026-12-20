@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using RubikTrainer.Api.Data;
+using RubikTrainer.Api.Hubs;
 using RubikTrainer.Api.Models;
 
 namespace RubikTrainer.Api.Services;
@@ -41,6 +43,7 @@ public class SoloRoom
     public int? P1Ao5Ms { get; set; }
     public int? P2Ao5Ms { get; set; }
     public List<SoloRoundRecord> Rounds { get; set; } = new();
+    public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
     public object SyncLock { get; } = new();
 }
 
@@ -64,13 +67,18 @@ public record SoloPlayerView(
     int Score,
     bool SubmittedCurrentRound);
 
-public class SoloRoomManager(IServiceScopeFactory scopeFactory)
+public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<SoloHub> hubContext)
 {
+    private static readonly TimeSpan WaitingRoomTtl = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan DisconnectForfeitGrace = TimeSpan.FromSeconds(45);
+
     private readonly ConcurrentDictionary<string, SoloRoom> _rooms = new();
     private readonly ConcurrentDictionary<string, string> _connectionToRoom = new();
 
     public SoloRoomSnapshot CreateRoom(Guid userId, string displayName, string connectionId, string format)
     {
+        PruneExpiredWaitingRooms();
+
         var normalizedFormat = format?.ToUpperInvariant() switch
         {
             "BO5" => "BO5",
@@ -91,6 +99,7 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory)
             Status = "WAITING",
             CurrentRound = 1,
             CurrentScramble = ScrambleGenerator.Generate3x3(),
+            LastActivityUtc = DateTime.UtcNow,
             Player1 = new SoloPlayerState
             {
                 UserId = userId,
@@ -107,8 +116,10 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory)
 
     public (SoloRoomSnapshot? Snapshot, string? Error) JoinRoom(string roomCode, Guid userId, string displayName, string connectionId)
     {
-        var code = roomCode.Trim().ToUpperInvariant();
-        if (!_rooms.TryGetValue(code, out var room))
+        PruneExpiredWaitingRooms();
+
+        var code = NormalizeCode(roomCode);
+        if (string.IsNullOrEmpty(code) || !_rooms.TryGetValue(code, out var room))
             return (null, "Không tìm thấy phòng với mã này.");
 
         lock (room.SyncLock)
@@ -116,15 +127,21 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory)
             if (room.Status == "FINISHED")
                 return (null, "Trận đấu này đã kết thúc.");
 
+            room.LastActivityUtc = DateTime.UtcNow;
+
             // Reconnect existing player
             if (room.Player1.UserId == userId)
             {
+                if (!string.IsNullOrEmpty(room.Player1.ConnectionId) && room.Player1.ConnectionId != connectionId)
+                    _connectionToRoom.TryRemove(room.Player1.ConnectionId, out _);
                 room.Player1.ConnectionId = connectionId;
                 _connectionToRoom[connectionId] = code;
                 return (ToSnapshot(room), null);
             }
             if (room.Player2 is not null && room.Player2.UserId == userId)
             {
+                if (!string.IsNullOrEmpty(room.Player2.ConnectionId) && room.Player2.ConnectionId != connectionId)
+                    _connectionToRoom.TryRemove(room.Player2.ConnectionId, out _);
                 room.Player2.ConnectionId = connectionId;
                 _connectionToRoom[connectionId] = code;
                 return (ToSnapshot(room), null);
@@ -150,7 +167,7 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory)
 
     public SoloRoomSnapshot? UpdatePlayerStatus(string roomCode, Guid userId, string status)
     {
-        var code = roomCode.Trim().ToUpperInvariant();
+        var code = NormalizeCode(roomCode);
         if (!_rooms.TryGetValue(code, out var room)) return null;
 
         lock (room.SyncLock)
@@ -170,7 +187,7 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory)
 
     public async Task<(SoloRoomSnapshot? Snapshot, string? Error)> SubmitSolveAsync(string roomCode, Guid userId, int rawMs, string penalty)
     {
-        var code = roomCode.Trim().ToUpperInvariant();
+        var code = NormalizeCode(roomCode);
         if (!_rooms.TryGetValue(code, out var room))
             return (null, "Phòng không tồn tại.");
 
@@ -279,7 +296,7 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory)
         return (snapshot, null);
     }
 
-    public (string? RoomCode, SoloRoomSnapshot? Snapshot) HandleLeaveOrDisconnect(string connectionId, Guid userId)
+    public (string? RoomCode, SoloRoomSnapshot? Snapshot) HandleExplicitLeave(string connectionId, Guid userId)
     {
         if (!_connectionToRoom.TryRemove(connectionId, out var code))
             return (null, null);
@@ -305,6 +322,84 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory)
 
             return (code, ToSnapshot(room));
         }
+    }
+
+    public void HandleDisconnect(string connectionId, Guid userId)
+    {
+        if (!_connectionToRoom.TryRemove(connectionId, out var code))
+            return;
+
+        if (!_rooms.TryGetValue(code, out var room))
+            return;
+
+        bool shouldScheduleForfeit = false;
+        lock (room.SyncLock)
+        {
+            // Keep WAITING rooms alive across transient disconnects (e.g., mobile user switching
+            // apps to share the room code, or SignalR auto-reconnecting) until WaitingRoomTtl expires.
+            if (room.Status == "WAITING")
+            {
+                room.LastActivityUtc = DateTime.UtcNow;
+                return;
+            }
+
+            if (room.Status == "IN_PROGRESS" && room.Player2 is not null)
+            {
+                shouldScheduleForfeit = true;
+            }
+        }
+
+        if (shouldScheduleForfeit)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(DisconnectForfeitGrace);
+                if (!_rooms.TryGetValue(code, out var currentRoom))
+                    return;
+
+                SoloRoomSnapshot? forfeitSnapshot = null;
+                lock (currentRoom.SyncLock)
+                {
+                    if (currentRoom.Status != "IN_PROGRESS" || currentRoom.Player2 is null)
+                        return;
+
+                    var player = GetPlayer(currentRoom, userId);
+                    // Only forfeit if the player has NOT reconnected with a new ConnectionId
+                    if (player is null || player.ConnectionId != connectionId)
+                        return;
+
+                    currentRoom.Status = "FINISHED";
+                    currentRoom.WinnerId = currentRoom.Player1.UserId == userId
+                        ? currentRoom.Player2.UserId
+                        : currentRoom.Player1.UserId;
+                    forfeitSnapshot = ToSnapshot(currentRoom);
+                }
+
+                if (forfeitSnapshot is not null)
+                {
+                    await hubContext.Clients.Group(code).SendAsync("RoomStateUpdated", forfeitSnapshot);
+                }
+            });
+        }
+    }
+
+    private void PruneExpiredWaitingRooms()
+    {
+        var cutoff = DateTime.UtcNow - WaitingRoomTtl;
+        foreach (var kv in _rooms)
+        {
+            var r = kv.Value;
+            if (r.Status == "WAITING" && r.LastActivityUtc < cutoff)
+            {
+                _rooms.TryRemove(kv.Key, out _);
+            }
+        }
+    }
+
+    private static string NormalizeCode(string? roomCode)
+    {
+        if (string.IsNullOrWhiteSpace(roomCode)) return string.Empty;
+        return new string(roomCode.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
     }
 
     private async Task PersistFinishedMatchAsync(SoloRoom room)
