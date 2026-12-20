@@ -56,12 +56,31 @@ public class SoloHub(SoloRoomManager roomManager) : Hub
         var (code, snapshot) = roomManager.HandleExplicitLeave(Context.ConnectionId, CurrentUserId);
         if (code is not null)
         {
+            await Clients.OthersInGroup(code).SendAsync("PeerMediaStateUpdated", CurrentUserId, false, false);
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, code);
             if (snapshot is not null)
             {
                 await Clients.Group(code).SendAsync("RoomStateUpdated", snapshot);
             }
         }
+    }
+
+    public async Task SendWebRtcSignal(string roomCode, string type, string payload)
+    {
+        var code = roomCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (string.IsNullOrEmpty(code) || !roomManager.IsUserInRoom(code, CurrentUserId))
+            return;
+
+        await Clients.OthersInGroup(code).SendAsync("WebRtcSignal", CurrentUserId, type, payload);
+    }
+
+    public async Task UpdateMediaState(string roomCode, bool camEnabled, bool micEnabled)
+    {
+        var code = roomCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (string.IsNullOrEmpty(code) || !roomManager.IsUserInRoom(code, CurrentUserId))
+            return;
+
+        await Clients.OthersInGroup(code).SendAsync("PeerMediaStateUpdated", CurrentUserId, camEnabled, micEnabled);
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)

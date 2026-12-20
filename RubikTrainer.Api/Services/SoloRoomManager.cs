@@ -472,6 +472,16 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         }
     }
 
+    public bool IsUserInRoom(string roomCode, Guid userId)
+    {
+        var code = roomCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (!_rooms.TryGetValue(code, out var room)) return false;
+        lock (room.SyncLock)
+        {
+            return room.Player1.UserId == userId || room.Player2?.UserId == userId;
+        }
+    }
+
     private static SoloPlayerState? GetPlayer(SoloRoom room, Guid userId)
     {
         if (room.Player1.UserId == userId) return room.Player1;
