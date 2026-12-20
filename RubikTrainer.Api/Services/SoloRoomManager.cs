@@ -259,15 +259,31 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
                 else if (room.Format == "AO5" && room.Rounds.Count >= 5)
                 {
                     finished = true;
-                    var p1Ao5 = WcaStatsService.CalculateTrimmedAverage(room.Rounds.Select(r => r.P1EffectiveMs).ToList());
-                    var p2Ao5 = WcaStatsService.CalculateTrimmedAverage(room.Rounds.Select(r => r.P2EffectiveMs).ToList());
+                    var p1Times = room.Rounds.Select(r => r.P1EffectiveMs).ToList();
+                    var p2Times = room.Rounds.Select(r => r.P2EffectiveMs).ToList();
+                    var p1Ao5 = WcaStatsService.CalculateTrimmedAverage(p1Times);
+                    var p2Ao5 = WcaStatsService.CalculateTrimmedAverage(p2Times);
                     room.P1Ao5Ms = p1Ao5?.ValueMs;
                     room.P2Ao5Ms = p2Ao5?.ValueMs;
 
                     if (room.P1Ao5Ms.HasValue && (!room.P2Ao5Ms.HasValue || room.P1Ao5Ms.Value < room.P2Ao5Ms.Value))
+                    {
                         room.WinnerId = room.Player1.UserId;
+                    }
                     else if (room.P2Ao5Ms.HasValue && (!room.P1Ao5Ms.HasValue || room.P2Ao5Ms.Value < room.P1Ao5Ms.Value))
+                    {
                         room.WinnerId = room.Player2.UserId;
+                    }
+                    else
+                    {
+                        // WCA 9j/9f tie-breaker: compare Best Single among the 5 attempts
+                        int? p1Best = p1Times.Where(t => t.HasValue).Min();
+                        int? p2Best = p2Times.Where(t => t.HasValue).Min();
+                        if (p1Best.HasValue && (!p2Best.HasValue || p1Best.Value < p2Best.Value))
+                            room.WinnerId = room.Player1.UserId;
+                        else if (p2Best.HasValue && (!p1Best.HasValue || p2Best.Value < p1Best.Value))
+                            room.WinnerId = room.Player2.UserId;
+                    }
                 }
 
                 if (finished)
