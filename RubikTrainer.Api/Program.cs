@@ -81,6 +81,30 @@ using (var scope = app.Services.CreateScope())
     try
     {
         db.Database.EnsureCreated();
+        db.Database.ExecuteSqlRaw("""
+            ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "Role" integer NOT NULL DEFAULT 2;
+        """);
+
+        // Promote configured admin emails/usernames if provided (Admin:Emails / Admin:Usernames)
+        var configuredAdmins = (builder.Configuration["Admin:Emails"] ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Concat((builder.Configuration["Admin:Usernames"] ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Select(x => x.ToLowerInvariant())
+            .ToHashSet();
+
+        if (configuredAdmins.Count > 0)
+        {
+            var matched = db.Users
+                .Where(u => u.Role != RubikTrainer.Api.Models.UserRole.Admin &&
+                            (configuredAdmins.Contains(u.Email) || configuredAdmins.Contains(u.Username)))
+                .ToList();
+            if (matched.Count > 0)
+            {
+                foreach (var u in matched) u.Role = RubikTrainer.Api.Models.UserRole.Admin;
+                db.SaveChanges();
+            }
+        }
     }
     catch (Exception ex)
     {

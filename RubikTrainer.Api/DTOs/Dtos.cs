@@ -2,7 +2,7 @@ namespace RubikTrainer.Api.DTOs;
 
 public record RegisterRequest(string Email, string Username, string DisplayName, string Password);
 public record LoginRequest(string EmailOrUsername, string Password);
-public record UserDto(Guid Id, string Email, string Username, string DisplayName, DateTime CreatedAt);
+public record UserDto(Guid Id, string Email, string Username, string DisplayName, int Role, DateTime CreatedAt);
 public record AuthResponse(string Token, UserDto User);
 
 public record CreateSessionRequest(string Name, string EventType = "333");
@@ -96,3 +96,46 @@ public record MatchHistoryDto(
     DateTime CreatedAt,
     DateTime? FinishedAt,
     List<MatchHistoryRoundDto> Rounds);
+
+public record AdminStatsDto(int TotalUsers, int TotalSolves, int TotalMatches, int AdminCount);
+
+public record AdminUserDto(
+    Guid Id,
+    string Email,
+    string Username,
+    string DisplayName,
+    int Role,
+    int TotalSolves,
+    int? BestSingleMs,
+    int? BestAo5Ms,
+    int? BestAo12Ms,
+    int SoloWins,
+    int SoloLosses,
+    DateTime CreatedAt);
+
+public record AdminDashboardDto(AdminStatsDto Stats, List<AdminUserDto> Users);
+
+public record AdminResetPasswordRequest(string? NewPassword);
+
+public record AdminResetPasswordResponse(Guid UserId, string Username, string TemporaryPassword);
+
+public record AdminSetRoleRequest(int Role);
+
+public record AdminUserSessionSummaryDto(Guid Id, string Name, string EventType, int SolveCount, DateTime CreatedAt);
+
+public record AdminUserSolveDto(
+    Guid Id,
+    string SessionName,
+    int RawMs,
+    string Penalty,
+    int? EffectiveMs,
+    string Scramble,
+    int? Ao5Ms,
+    int? Ao12Ms,
+    DateTime CreatedAt);
+
+public record AdminUserAchievementsDto(
+    AdminUserDto User,
+    List<AdminUserSessionSummaryDto> Sessions,
+    List<AdminUserSolveDto> RecentSolves,
+    List<MatchHistoryDto> RecentMatches);

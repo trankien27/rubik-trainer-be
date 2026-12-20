@@ -1,5 +1,11 @@
 namespace RubikTrainer.Api.Models;
 
+public static class UserRole
+{
+    public const int Admin = 1;
+    public const int User = 2;
+}
+
 public class User
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -7,6 +13,7 @@ public class User
     public string Username { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
+    public int Role { get; set; } = UserRole.User; // 1 = Admin, 2 = User
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<Session> Sessions { get; set; } = new List<Session>();

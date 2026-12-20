@@ -31,7 +31,8 @@ public class AuthController(AppDbContext db, JwtService jwtService) : Controller
             Email = email,
             Username = username,
             DisplayName = displayName,
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password)
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password),
+            Role = UserRole.User
         };
 
         var defaultSession = new Session
@@ -54,7 +55,7 @@ public class AuthController(AppDbContext db, JwtService jwtService) : Controller
         await db.SaveChangesAsync();
 
         var token = jwtService.GenerateToken(user);
-        return Ok(new AuthResponse(token, new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.CreatedAt)));
+        return Ok(new AuthResponse(token, new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt)));
     }
 
     [HttpPost("login")]
@@ -66,7 +67,7 @@ public class AuthController(AppDbContext db, JwtService jwtService) : Controller
             return Unauthorized(new { message = "Tài khoản hoặc mật khẩu không đúng." });
 
         var token = jwtService.GenerateToken(user);
-        return Ok(new AuthResponse(token, new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.CreatedAt)));
+        return Ok(new AuthResponse(token, new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt)));
     }
 
     [Authorize]
@@ -77,6 +78,6 @@ public class AuthController(AppDbContext db, JwtService jwtService) : Controller
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
         if (user is null) return NotFound();
 
-        return Ok(new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.CreatedAt));
+        return Ok(new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt));
     }
 }
