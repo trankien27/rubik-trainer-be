@@ -83,6 +83,18 @@ public class SoloHub(SoloRoomManager roomManager) : Hub
         await Clients.OthersInGroup(code).SendAsync("PeerMediaStateUpdated", CurrentUserId, camEnabled, micEnabled);
     }
 
+    public async Task SendReaction(string roomCode, string reaction)
+    {
+        var code = roomCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        var text = reaction?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(text) || text.Length > 32)
+            return;
+        if (!roomManager.IsUserInRoom(code, CurrentUserId))
+            return;
+
+        await Clients.Group(code).SendAsync("RoomReaction", CurrentUserId, text);
+    }
+
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         if (Context.User?.Identity?.IsAuthenticated == true)
