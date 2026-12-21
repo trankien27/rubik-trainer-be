@@ -10,9 +10,9 @@ public class JwtService(IConfiguration config)
 {
     public string GenerateToken(User user)
     {
-        var key = config["Jwt:Key"] ?? "RubikTrainerSuperSecretDevKey_ChangeInProduction_2026!";
-        var issuer = config["Jwt:Issuer"] ?? "RubikTrainer";
-        var audience = config["Jwt:Audience"] ?? "RubikTrainerClient";
+        var key = config["Jwt:Key"] ?? config["JWT_KEY"] ?? "RubikTrainerSuperSecretDevKey_ChangeInProduction_2026!";
+        var issuer = config["Jwt:Issuer"] ?? config["JWT_ISSUER"] ?? "RubikTrainer";
+        var audience = config["Jwt:Audience"] ?? config["JWT_AUDIENCE"] ?? "RubikTrainerClient";
 
         var claims = new[]
         {

@@ -25,9 +25,24 @@ builder.Services.AddSingleton<JwtService>();
 builder.Services.AddSingleton<SoloRoomManager>();
 
 // JWT Authentication (supports both Bearer header & SignalR ?access_token=...)
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "RubikTrainerSuperSecretDevKey_ChangeInProduction_2026!";
-var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "RubikTrainer";
-var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "RubikTrainerClient";
+const string DefaultDevJwtKey = "RubikTrainerSuperSecretDevKey_ChangeInProduction_2026!";
+var jwtKey = builder.Configuration["Jwt:Key"]
+    ?? builder.Configuration["JWT_KEY"]
+    ?? DefaultDevJwtKey;
+var jwtIssuer = builder.Configuration["Jwt:Issuer"]
+    ?? builder.Configuration["JWT_ISSUER"]
+    ?? "RubikTrainer";
+var jwtAudience = builder.Configuration["Jwt:Audience"]
+    ?? builder.Configuration["JWT_AUDIENCE"]
+    ?? "RubikTrainerClient";
+
+var isUsingDefaultJwtKey = string.IsNullOrWhiteSpace(jwtKey) || jwtKey == DefaultDevJwtKey || jwtKey.Length < 32;
+if (!builder.Environment.IsDevelopment() && isUsingDefaultJwtKey)
+{
+    var strictJwt = builder.Configuration.GetValue<bool>("Jwt:RequireStrictKey");
+    if (strictJwt)
+        throw new InvalidOperationException("Jwt:Key (hoặc JWT_KEY) phải được cấu hình tối thiểu 32 ký tự trên Production.");
+}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -60,12 +75,64 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
-// CORS (allow any origin with credentials so Vercel preview/prod & SignalR work seamlessly)
+// CORS: enforce explicit origin whitelist when configured (supports wildcard like https://*.vercel.app)
+var configuredCorsOrigins = (builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
+    .Concat((builder.Configuration["Cors:AllowedOrigins"] ?? string.Empty)
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    .Concat((builder.Configuration["CORS_ORIGIN"] ?? string.Empty)
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    .Select(o => o.TrimEnd('/'))
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+
+var hasCustomProductionOrigins = configuredCorsOrigins.Any(o =>
+    !o.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase) &&
+    !o.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase));
+
+bool IsOriginAllowed(string origin)
+{
+    if (string.IsNullOrWhiteSpace(origin)) return false;
+    var normalized = origin.TrimEnd('/');
+
+    // In Development or if production CORS env isn't set yet, allow localhost + fallback safely
+    if (builder.Environment.IsDevelopment() || !hasCustomProductionOrigins)
+    {
+        if (normalized.StartsWith("http://localhost:", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!hasCustomProductionOrigins)
+            return true;
+    }
+
+    foreach (var pattern in configuredCorsOrigins)
+    {
+        if (string.Equals(pattern, "*", StringComparison.Ordinal))
+            return true;
+        if (string.Equals(pattern, normalized, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (pattern.Contains("://*.", StringComparison.Ordinal))
+        {
+            var idx = pattern.IndexOf("://*.", StringComparison.Ordinal);
+            var scheme = pattern[..idx];
+            var suffix = pattern[(idx + 4)..]; // includes leading dot, e.g. ".vercel.app"
+            if (Uri.TryCreate(normalized, UriKind.Absolute, out var uri) &&
+                string.Equals(uri.Scheme, scheme, StringComparison.OrdinalIgnoreCase) &&
+                uri.Host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
-        policy.SetIsOriginAllowed(_ => true)
+        policy.SetIsOriginAllowed(IsOriginAllowed)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
@@ -73,6 +140,14 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+if (!app.Environment.IsDevelopment())
+{
+    if (isUsingDefaultJwtKey)
+        app.Logger.LogCritical("SECURITY WARNING: Jwt:Key đang dùng khóa mặc định dev. Hãy đặt secret Jwt__Key (>= 32 ký tự) trên Production!");
+    if (!hasCustomProductionOrigins)
+        app.Logger.LogWarning("CORS WARNING: Chưa cấu hình Cors__AllowedOrigins / CORS_ORIGIN trên Production (đang mở fallback). Nên đặt domain Frontend cụ thể (VD: https://your-app.vercel.app,https://*.vercel.app).");
+}
 
 // Auto-create schema if DB is reachable (convenient for initial setup; EF migrations also supported)
 using (var scope = app.Services.CreateScope())
