@@ -139,3 +139,26 @@ public record AdminUserAchievementsDto(
     List<AdminUserSessionSummaryDto> Sessions,
     List<AdminUserSolveDto> RecentSolves,
     List<MatchHistoryDto> RecentMatches);
+
+public record AlgPracticeSolveDto(
+    Guid Id,
+    string CaseId,
+    string Category,
+    int RawMs,
+    string Penalty,
+    int? EffectiveMs,
+    DateTime CreatedAt);
+
+public record AlgPracticeStateResponse(
+    List<string> LearnedCaseIds,
+    List<AlgPracticeSolveDto> Solves);
+
+public record CreateAlgPracticeSolveRequest(
+    string CaseId,
+    string Category,
+    int RawMs,
+    string Penalty);
+
+public record UpdateAlgPracticeSolveRequest(string Penalty);
+
+public record SetLearnedCaseRequest(string Category, bool Learned);

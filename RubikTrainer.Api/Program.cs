@@ -83,6 +83,29 @@ using (var scope = app.Services.CreateScope())
         db.Database.EnsureCreated();
         db.Database.ExecuteSqlRaw("""
             ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "Role" integer NOT NULL DEFAULT 2;
+
+            CREATE TABLE IF NOT EXISTS "AlgPracticeSolves" (
+                "Id" uuid PRIMARY KEY,
+                "UserId" uuid NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "CaseId" varchar(64) NOT NULL,
+                "Category" varchar(16) NOT NULL,
+                "RawMs" integer NOT NULL,
+                "Penalty" varchar(16) NOT NULL DEFAULT 'OK',
+                "EffectiveMs" integer NULL,
+                "CreatedAt" timestamp with time zone NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS "IX_AlgPracticeSolves_UserId_CaseId_CreatedAt"
+                ON "AlgPracticeSolves" ("UserId", "CaseId", "CreatedAt" DESC);
+
+            CREATE TABLE IF NOT EXISTS "UserLearnedCases" (
+                "UserId" uuid NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "CaseId" varchar(64) NOT NULL,
+                "Category" varchar(16) NOT NULL,
+                "LearnedAt" timestamp with time zone NOT NULL DEFAULT NOW(),
+                PRIMARY KEY ("UserId", "CaseId")
+            );
+            CREATE INDEX IF NOT EXISTS "IX_UserLearnedCases_UserId_Category"
+                ON "UserLearnedCases" ("UserId", "Category");
         """);
 
         // Promote configured admin emails/usernames if provided (Admin:Emails / Admin:Usernames)

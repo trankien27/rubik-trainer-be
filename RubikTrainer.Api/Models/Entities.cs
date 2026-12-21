@@ -120,3 +120,27 @@ public class MatchRound
 
     public Match Match { get; set; } = null!;
 }
+
+public class AlgPracticeSolve
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public string CaseId { get; set; } = string.Empty; // e.g. "oll-CR1", "f2l-B1", "pll-U1"
+    public string Category { get; set; } = "oll"; // f2l | oll | pll
+    public int RawMs { get; set; }
+    public string Penalty { get; set; } = SolvePenalty.Ok;
+    public int? EffectiveMs { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public User User { get; set; } = null!;
+}
+
+public class UserLearnedCase
+{
+    public Guid UserId { get; set; }
+    public string CaseId { get; set; } = string.Empty;
+    public string Category { get; set; } = "oll";
+    public DateTime LearnedAt { get; set; } = DateTime.UtcNow;
+
+    public User User { get; set; } = null!;
+}

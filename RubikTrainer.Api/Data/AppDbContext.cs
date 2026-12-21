@@ -11,6 +11,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<UserRecord> UserRecords => Set<UserRecord>();
     public DbSet<Match> Matches => Set<Match>();
     public DbSet<MatchRound> MatchRounds => Set<MatchRound>();
+    public DbSet<AlgPracticeSolve> AlgPracticeSolves => Set<AlgPracticeSolve>();
+    public DbSet<UserLearnedCase> UserLearnedCases => Set<UserLearnedCase>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -105,6 +107,31 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(x => x.Match)
                 .WithMany(m => m.Rounds)
                 .HasForeignKey(x => x.MatchId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AlgPracticeSolve>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.UserId, x.CaseId, x.CreatedAt });
+            e.Property(x => x.CaseId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Penalty).HasMaxLength(16).IsRequired();
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserLearnedCase>(e =>
+        {
+            e.HasKey(x => new { x.UserId, x.CaseId });
+            e.HasIndex(x => new { x.UserId, x.Category });
+            e.Property(x => x.CaseId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(16).IsRequired();
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }
