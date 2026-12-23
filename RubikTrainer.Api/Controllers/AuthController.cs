@@ -13,6 +13,33 @@ namespace RubikTrainer.Api.Controllers;
 [Route("api/[controller]")]
 public class AuthController(AppDbContext db, JwtService jwtService) : ControllerBase
 {
+    private async Task<string> IssueRefreshTokenAsync(Guid userId)
+    {
+        var raw = jwtService.GenerateRefreshToken();
+        var hash = jwtService.HashRefreshToken(raw);
+        var now = DateTime.UtcNow;
+
+        db.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = userId,
+            TokenHash = hash,
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(JwtService.RefreshTokenLifetimeDays)
+        });
+
+        // Opportunistic cleanup of expired/revoked tokens for this user
+        var stale = await db.RefreshTokens
+            .Where(t => t.UserId == userId && (t.ExpiresAt < now || (t.RevokedAt != null && t.RevokedAt < now.AddDays(-7))))
+            .ToListAsync();
+        if (stale.Count > 0)
+        {
+            db.RefreshTokens.RemoveRange(stale);
+        }
+
+        await db.SaveChangesAsync();
+        return raw;
+    }
+
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest req)
     {
@@ -55,7 +82,11 @@ public class AuthController(AppDbContext db, JwtService jwtService) : Controller
         await db.SaveChangesAsync();
 
         var token = jwtService.GenerateToken(user);
-        return Ok(new AuthResponse(token, new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt)));
+        var refreshToken = await IssueRefreshTokenAsync(user.Id);
+        return Ok(new AuthResponse(
+            token,
+            new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt),
+            refreshToken));
     }
 
     [HttpPost("login")]
@@ -67,7 +98,68 @@ public class AuthController(AppDbContext db, JwtService jwtService) : Controller
             return Unauthorized(new { message = "Tài khoản hoặc mật khẩu không đúng." });
 
         var token = jwtService.GenerateToken(user);
-        return Ok(new AuthResponse(token, new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt)));
+        var refreshToken = await IssueRefreshTokenAsync(user.Id);
+        return Ok(new AuthResponse(
+            token,
+            new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt),
+            refreshToken));
+    }
+
+    [HttpPost("refresh")]
+    public async Task<ActionResult<AuthResponse>> Refresh([FromBody] RefreshTokenRequest req)
+    {
+        var raw = req.RefreshToken?.Trim();
+        if (string.IsNullOrEmpty(raw))
+            return Unauthorized(new { message = "Thiếu refresh token." });
+
+        var hash = jwtService.HashRefreshToken(raw);
+        var existing = await db.RefreshTokens
+            .Include(t => t.User)
+            .FirstOrDefaultAsync(t => t.TokenHash == hash);
+
+        var now = DateTime.UtcNow;
+        if (existing is null || existing.RevokedAt is not null || existing.ExpiresAt <= now)
+            return Unauthorized(new { message = "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại." });
+
+        // Rotate refresh token (rolling 60-day session)
+        var newRaw = jwtService.GenerateRefreshToken();
+        var newHash = jwtService.HashRefreshToken(newRaw);
+
+        existing.RevokedAt = now;
+        existing.ReplacedByTokenHash = newHash;
+
+        db.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = existing.UserId,
+            TokenHash = newHash,
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(JwtService.RefreshTokenLifetimeDays)
+        });
+        await db.SaveChangesAsync();
+
+        var user = existing.User;
+        var newAccessToken = jwtService.GenerateToken(user);
+        return Ok(new AuthResponse(
+            newAccessToken,
+            new UserDto(user.Id, user.Email, user.Username, user.DisplayName, user.Role, user.CreatedAt),
+            newRaw));
+    }
+
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout([FromBody] LogoutRequest? req)
+    {
+        var raw = req?.RefreshToken?.Trim();
+        if (!string.IsNullOrEmpty(raw))
+        {
+            var hash = jwtService.HashRefreshToken(raw);
+            var existing = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash);
+            if (existing is not null && existing.RevokedAt is null)
+            {
+                existing.RevokedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+            }
+        }
+        return NoContent();
     }
 
     [Authorize]

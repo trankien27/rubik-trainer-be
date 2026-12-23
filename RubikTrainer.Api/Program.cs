@@ -221,6 +221,18 @@ using (var scope = app.Services.CreateScope())
                 ON "LlComboSolves" ("UserId", "CreatedAt" DESC);
             CREATE INDEX IF NOT EXISTS "IX_LlComboSolves_UserId_Combo"
                 ON "LlComboSolves" ("UserId", "OllCaseId", "PllCaseId");
+
+            CREATE TABLE IF NOT EXISTS "RefreshTokens" (
+                "Id" uuid PRIMARY KEY,
+                "UserId" uuid NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "TokenHash" varchar(128) NOT NULL UNIQUE,
+                "ExpiresAt" timestamp with time zone NOT NULL,
+                "CreatedAt" timestamp with time zone NOT NULL DEFAULT NOW(),
+                "RevokedAt" timestamp with time zone NULL,
+                "ReplacedByTokenHash" varchar(128) NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_RefreshTokens_UserId_ExpiresAt"
+                ON "RefreshTokens" ("UserId", "ExpiresAt");
         """);
 
         // Promote configured admin emails/usernames if provided (Admin:Emails / Admin:Usernames)

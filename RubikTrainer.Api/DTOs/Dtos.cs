@@ -3,7 +3,9 @@ namespace RubikTrainer.Api.DTOs;
 public record RegisterRequest(string Email, string Username, string DisplayName, string Password);
 public record LoginRequest(string EmailOrUsername, string Password);
 public record UserDto(Guid Id, string Email, string Username, string DisplayName, int Role, DateTime CreatedAt);
-public record AuthResponse(string Token, UserDto User);
+public record AuthResponse(string Token, UserDto User, string? RefreshToken = null);
+public record RefreshTokenRequest(string RefreshToken);
+public record LogoutRequest(string? RefreshToken);
 
 public record CreateSessionRequest(string Name, string EventType = "333");
 public record UpdateSessionRequest(string Name);
