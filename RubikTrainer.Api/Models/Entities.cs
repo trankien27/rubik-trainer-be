@@ -151,3 +151,33 @@ public class AppSetting
     public string Value { get; set; } = string.Empty;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
+
+public class DailyChallengeEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string DateKey { get; set; } = string.Empty; // YYYY-MM-DD (UTC+7)
+    public Guid UserId { get; set; }
+    public string SolvesJson { get; set; } = "[]";
+    public int? Ao5Ms { get; set; }
+    public bool Ao5Dnf { get; set; }
+    public int? BestSingleMs { get; set; }
+    public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
+
+    public User User { get; set; } = null!;
+}
+
+public class LlComboSolve
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public string OllCaseId { get; set; } = string.Empty;
+    public string PllCaseId { get; set; } = string.Empty;
+    public string SetupScramble { get; set; } = string.Empty;
+    public int RawMs { get; set; }
+    public int? InspectionMs { get; set; }
+    public string Penalty { get; set; } = SolvePenalty.Ok;
+    public int? EffectiveMs { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public User User { get; set; } = null!;
+}

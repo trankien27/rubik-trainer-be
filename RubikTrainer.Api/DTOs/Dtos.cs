@@ -163,6 +163,50 @@ public record ThemeSettingDto(string Theme, DateTime? UpdatedAt);
 
 public record UpdateThemeRequest(string Theme);
 
+public record DailySolveItemDto(int RawMs, string Penalty, int? EffectiveMs);
+
+public record SubmitDailyChallengeRequest(List<DailySolveItemDto> Solves);
+
+public record DailyLeaderboardEntryDto(
+    int Rank,
+    Guid UserId,
+    string Username,
+    string DisplayName,
+    int? Ao5Ms,
+    bool Ao5Dnf,
+    int? BestSingleMs,
+    DateTime SubmittedAt);
+
+public record DailyChallengeStateDto(
+    string DateKey,
+    List<string> Scrambles,
+    DailyLeaderboardEntryDto? MyEntry,
+    List<DailySolveItemDto>? MySolves,
+    List<DailyLeaderboardEntryDto> Leaderboard);
+
+public record LlComboSolveDto(
+    Guid Id,
+    string OllCaseId,
+    string PllCaseId,
+    string SetupScramble,
+    int RawMs,
+    int? InspectionMs,
+    string Penalty,
+    int? EffectiveMs,
+    DateTime CreatedAt);
+
+public record CreateLlComboSolveRequest(
+    string OllCaseId,
+    string PllCaseId,
+    string SetupScramble,
+    int RawMs,
+    int? InspectionMs,
+    string Penalty);
+
+public record UpdateLlComboSolveRequest(string Penalty);
+
+public record LlComboStateResponse(List<LlComboSolveDto> Solves);
+
 public record UpdateAlgPracticeSolveRequest(string Penalty);
 
 public record SetLearnedCaseRequest(string Category, bool Learned);

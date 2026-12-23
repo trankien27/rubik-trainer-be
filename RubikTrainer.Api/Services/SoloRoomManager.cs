@@ -43,6 +43,7 @@ public class SoloRoom
     public int? P1Ao5Ms { get; set; }
     public int? P2Ao5Ms { get; set; }
     public List<SoloRoundRecord> Rounds { get; set; } = new();
+    public HashSet<string> SpectatorConnectionIds { get; } = new();
     public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
     public object SyncLock { get; } = new();
 }
@@ -58,7 +59,8 @@ public record SoloRoomSnapshot(
     Guid? WinnerId,
     int? P1Ao5Ms,
     int? P2Ao5Ms,
-    List<SoloRoundRecord> Rounds);
+    List<SoloRoundRecord> Rounds,
+    int SpectatorCount = 0);
 
 public record SoloPlayerView(
     Guid UserId,
@@ -472,6 +474,35 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         }
     }
 
+    public (SoloRoomSnapshot? Snapshot, string? Error) WatchRoom(string roomCode, string connectionId)
+    {
+        var code = roomCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (!_rooms.TryGetValue(code, out var room))
+            return (null, "Không tìm thấy phòng để xem trực tiếp.");
+
+        lock (room.SyncLock)
+        {
+            room.SpectatorConnectionIds.Add(connectionId);
+            return (ToSnapshot(room), null);
+        }
+    }
+
+    public (string? RoomCode, SoloRoomSnapshot? Snapshot) LeaveWatch(string connectionId)
+    {
+        foreach (var kv in _rooms)
+        {
+            var room = kv.Value;
+            lock (room.SyncLock)
+            {
+                if (room.SpectatorConnectionIds.Remove(connectionId))
+                {
+                    return (room.RoomCode, ToSnapshot(room));
+                }
+            }
+        }
+        return (null, null);
+    }
+
     public bool IsUserInRoom(string roomCode, Guid userId)
     {
         var code = roomCode?.Trim().ToUpperInvariant() ?? string.Empty;
@@ -508,7 +539,8 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         r.WinnerId,
         r.P1Ao5Ms,
         r.P2Ao5Ms,
-        r.Rounds.ToList()
+        r.Rounds.ToList(),
+        r.SpectatorConnectionIds.Count
     );
 
     private static string GenerateCode()

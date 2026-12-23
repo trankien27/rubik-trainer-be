@@ -14,6 +14,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AlgPracticeSolve> AlgPracticeSolves => Set<AlgPracticeSolve>();
     public DbSet<UserLearnedCase> UserLearnedCases => Set<UserLearnedCase>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<DailyChallengeEntry> DailyChallengeEntries => Set<DailyChallengeEntry>();
+    public DbSet<LlComboSolve> LlComboSolves => Set<LlComboSolve>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -141,6 +143,34 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(64).IsRequired();
             e.Property(x => x.Value).HasMaxLength(256).IsRequired();
+        });
+
+        modelBuilder.Entity<DailyChallengeEntry>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.DateKey, x.UserId }).IsUnique();
+            e.HasIndex(x => new { x.DateKey, x.Ao5Dnf, x.Ao5Ms });
+            e.Property(x => x.DateKey).HasMaxLength(16).IsRequired();
+            e.Property(x => x.SolvesJson).IsRequired();
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<LlComboSolve>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.UserId, x.CreatedAt });
+            e.HasIndex(x => new { x.UserId, x.OllCaseId, x.PllCaseId });
+            e.Property(x => x.OllCaseId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.PllCaseId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.SetupScramble).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Penalty).HasMaxLength(16).IsRequired();
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

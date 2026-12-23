@@ -187,6 +187,37 @@ using (var scope = app.Services.CreateScope())
                 "Value" varchar(256) NOT NULL,
                 "UpdatedAt" timestamp with time zone NOT NULL DEFAULT NOW()
             );
+
+            CREATE TABLE IF NOT EXISTS "DailyChallengeEntries" (
+                "Id" uuid PRIMARY KEY,
+                "DateKey" varchar(16) NOT NULL,
+                "UserId" uuid NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "SolvesJson" text NOT NULL DEFAULT '[]',
+                "Ao5Ms" integer NULL,
+                "Ao5Dnf" boolean NOT NULL DEFAULT false,
+                "BestSingleMs" integer NULL,
+                "SubmittedAt" timestamp with time zone NOT NULL DEFAULT NOW(),
+                CONSTRAINT "UQ_DailyChallengeEntries_DateKey_UserId" UNIQUE ("DateKey", "UserId")
+            );
+            CREATE INDEX IF NOT EXISTS "IX_DailyChallengeEntries_DateKey_Ao5"
+                ON "DailyChallengeEntries" ("DateKey", "Ao5Dnf", "Ao5Ms");
+
+            CREATE TABLE IF NOT EXISTS "LlComboSolves" (
+                "Id" uuid PRIMARY KEY,
+                "UserId" uuid NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "OllCaseId" varchar(64) NOT NULL,
+                "PllCaseId" varchar(64) NOT NULL,
+                "SetupScramble" varchar(256) NOT NULL DEFAULT '',
+                "RawMs" integer NOT NULL,
+                "InspectionMs" integer NULL,
+                "Penalty" varchar(16) NOT NULL DEFAULT 'OK',
+                "EffectiveMs" integer NULL,
+                "CreatedAt" timestamp with time zone NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS "IX_LlComboSolves_UserId_CreatedAt"
+                ON "LlComboSolves" ("UserId", "CreatedAt" DESC);
+            CREATE INDEX IF NOT EXISTS "IX_LlComboSolves_UserId_Combo"
+                ON "LlComboSolves" ("UserId", "OllCaseId", "PllCaseId");
         """);
 
         // Promote configured admin emails/usernames if provided (Admin:Emails / Admin:Usernames)

@@ -33,6 +33,31 @@ public class SoloHub(SoloRoomManager roomManager) : Hub
         return snapshot;
     }
 
+    public async Task<SoloRoomSnapshot> WatchRoom(string roomCode)
+    {
+        var (snapshot, error) = roomManager.WatchRoom(roomCode, Context.ConnectionId);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể xem phòng này.");
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, snapshot.RoomCode);
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        return snapshot;
+    }
+
+    public async Task LeaveWatch(string roomCode)
+    {
+        var (code, snapshot) = roomManager.LeaveWatch(Context.ConnectionId);
+        var targetCode = code ?? roomCode?.Trim().ToUpperInvariant();
+        if (!string.IsNullOrEmpty(targetCode))
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, targetCode);
+            if (snapshot is not null)
+            {
+                await Clients.Group(targetCode).SendAsync("RoomStateUpdated", snapshot);
+            }
+        }
+    }
+
     public async Task UpdateStatus(string roomCode, string status)
     {
         var snapshot = roomManager.UpdatePlayerStatus(roomCode, CurrentUserId, status);
@@ -97,6 +122,12 @@ public class SoloHub(SoloRoomManager roomManager) : Hub
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        var (watchCode, watchSnapshot) = roomManager.LeaveWatch(Context.ConnectionId);
+        if (watchCode is not null && watchSnapshot is not null)
+        {
+            await Clients.Group(watchCode).SendAsync("RoomStateUpdated", watchSnapshot);
+        }
+
         if (Context.User?.Identity?.IsAuthenticated == true)
         {
             roomManager.HandleDisconnect(Context.ConnectionId, CurrentUserId);
