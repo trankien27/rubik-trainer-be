@@ -13,6 +13,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<MatchRound> MatchRounds => Set<MatchRound>();
     public DbSet<AlgPracticeSolve> AlgPracticeSolves => Set<AlgPracticeSolve>();
     public DbSet<UserLearnedCase> UserLearnedCases => Set<UserLearnedCase>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -133,6 +134,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AppSetting>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Value).HasMaxLength(256).IsRequired();
         });
     }
 }

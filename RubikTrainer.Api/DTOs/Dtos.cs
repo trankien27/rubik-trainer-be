@@ -159,6 +159,10 @@ public record CreateAlgPracticeSolveRequest(
     int RawMs,
     string Penalty);
 
+public record ThemeSettingDto(string Theme, DateTime? UpdatedAt);
+
+public record UpdateThemeRequest(string Theme);
+
 public record UpdateAlgPracticeSolveRequest(string Penalty);
 
 public record SetLearnedCaseRequest(string Category, bool Learned);

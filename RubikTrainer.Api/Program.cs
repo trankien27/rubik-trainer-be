@@ -181,6 +181,12 @@ using (var scope = app.Services.CreateScope())
             );
             CREATE INDEX IF NOT EXISTS "IX_UserLearnedCases_UserId_Category"
                 ON "UserLearnedCases" ("UserId", "Category");
+
+            CREATE TABLE IF NOT EXISTS "AppSettings" (
+                "Key" varchar(64) PRIMARY KEY,
+                "Value" varchar(256) NOT NULL,
+                "UpdatedAt" timestamp with time zone NOT NULL DEFAULT NOW()
+            );
         """);
 
         // Promote configured admin emails/usernames if provided (Admin:Emails / Admin:Usernames)

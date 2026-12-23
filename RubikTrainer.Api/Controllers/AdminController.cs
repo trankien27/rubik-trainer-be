@@ -273,6 +273,71 @@ public class AdminController(AppDbContext db, WcaStatsService statsService) : Co
         return NoContent();
     }
 
+    private const string UiThemeSettingKey = "ui_theme";
+    private const string DefaultUiTheme = "bento";
+    private static readonly HashSet<string> AllowedThemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "bento",
+        "obsidian",
+        "swiss",
+        "hud",
+        "paper",
+        "neo2",
+        "classic"
+    };
+
+    [AllowAnonymous]
+    [HttpGet("/api/settings/theme")]
+    public async Task<ActionResult<ThemeSettingDto>> GetActiveTheme()
+    {
+        try
+        {
+            var setting = await db.AppSettings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Key == UiThemeSettingKey);
+
+            if (setting is null || !AllowedThemes.Contains(setting.Value))
+                return Ok(new ThemeSettingDto(DefaultUiTheme, null));
+
+            return Ok(new ThemeSettingDto(setting.Value.ToLowerInvariant(), setting.UpdatedAt));
+        }
+        catch
+        {
+            return Ok(new ThemeSettingDto(DefaultUiTheme, null));
+        }
+    }
+
+    [HttpPut("theme")]
+    public async Task<ActionResult<ThemeSettingDto>> UpdateActiveTheme([FromBody] UpdateThemeRequest req)
+    {
+        if (!await IsCurrentUserAdminAsync())
+            return Forbid();
+
+        var normalized = req.Theme?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (!AllowedThemes.Contains(normalized))
+            return BadRequest(new { message = "Mẫu giao diện không hợp lệ." });
+
+        var existing = await db.AppSettings.FirstOrDefaultAsync(s => s.Key == UiThemeSettingKey);
+        var now = DateTime.UtcNow;
+        if (existing is null)
+        {
+            db.AppSettings.Add(new AppSetting
+            {
+                Key = UiThemeSettingKey,
+                Value = normalized,
+                UpdatedAt = now
+            });
+        }
+        else
+        {
+            existing.Value = normalized;
+            existing.UpdatedAt = now;
+        }
+
+        await db.SaveChangesAsync();
+        return Ok(new ThemeSettingDto(normalized, now));
+    }
+
     private static string GenerateTemporaryPassword()
     {
         const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
