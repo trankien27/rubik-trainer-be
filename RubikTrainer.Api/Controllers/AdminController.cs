@@ -274,9 +274,10 @@ public class AdminController(AppDbContext db, WcaStatsService statsService) : Co
     }
 
     private const string UiThemeSettingKey = "ui_theme";
-    private const string DefaultUiTheme = "bento";
+    private const string DefaultUiTheme = "stripe";
     private static readonly HashSet<string> AllowedThemes = new(StringComparer.OrdinalIgnoreCase)
     {
+        "stripe",
         "bento",
         "obsidian",
         "swiss",
