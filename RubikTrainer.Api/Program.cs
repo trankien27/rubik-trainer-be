@@ -158,6 +158,9 @@ using (var scope = app.Services.CreateScope())
         db.Database.EnsureCreated();
         db.Database.ExecuteSqlRaw("""
             ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "Role" integer NOT NULL DEFAULT 2;
+            ALTER TABLE "Solves" ADD COLUMN IF NOT EXISTS "InspectionMs" integer NULL;
+            ALTER TABLE "Solves" ADD COLUMN IF NOT EXISTS "OllCaseId" varchar(64) NULL;
+            ALTER TABLE "Solves" ADD COLUMN IF NOT EXISTS "PllCaseId" varchar(64) NULL;
 
             CREATE TABLE IF NOT EXISTS "AlgPracticeSolves" (
                 "Id" uuid PRIMARY KEY,

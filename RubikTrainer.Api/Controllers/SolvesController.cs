@@ -34,6 +34,21 @@ public class SolvesController(AppDbContext db, WcaStatsService statsService) : C
         return Ok(new SessionSolvesResponse(stats, dtos));
     }
 
+    [HttpGet("recent")]
+    public async Task<ActionResult<List<SolveDto>>> GetRecentAllSessions([FromQuery] int take = 300)
+    {
+        var userId = CurrentUserId;
+        var limit = Math.Clamp(take, 20, 500);
+        var solves = await db.Solves
+            .AsNoTracking()
+            .Where(s => s.UserId == userId)
+            .OrderByDescending(s => s.CreatedAt)
+            .Take(limit)
+            .ToListAsync();
+
+        return Ok(solves.Select(MapSolve).ToList());
+    }
+
     [HttpPost]
     public async Task<ActionResult<SolveDto>> CreateSolve(CreateSolveRequest req)
     {
@@ -51,7 +66,10 @@ public class SolvesController(AppDbContext db, WcaStatsService statsService) : C
             Penalty = penalty,
             EffectiveMs = SolvePenalty.CalculateEffectiveMs(Math.Max(1, req.RawMs), penalty),
             Scramble = req.Scramble.Trim(),
-            Comment = req.Comment?.Trim()
+            Comment = req.Comment?.Trim(),
+            InspectionMs = req.InspectionMs.HasValue ? Math.Clamp(req.InspectionMs.Value, 0, 30000) : null,
+            OllCaseId = string.IsNullOrWhiteSpace(req.OllCaseId) ? null : req.OllCaseId.Trim(),
+            PllCaseId = string.IsNullOrWhiteSpace(req.PllCaseId) ? null : req.PllCaseId.Trim()
         };
 
         db.Solves.Add(solve);
@@ -73,6 +91,10 @@ public class SolvesController(AppDbContext db, WcaStatsService statsService) : C
         solve.Penalty = NormalizePenalty(req.Penalty);
         solve.EffectiveMs = SolvePenalty.CalculateEffectiveMs(solve.RawMs, solve.Penalty);
         if (req.Comment is not null) solve.Comment = req.Comment.Trim();
+        if (req.OllCaseId is not null)
+            solve.OllCaseId = string.IsNullOrWhiteSpace(req.OllCaseId) ? null : req.OllCaseId.Trim();
+        if (req.PllCaseId is not null)
+            solve.PllCaseId = string.IsNullOrWhiteSpace(req.PllCaseId) ? null : req.PllCaseId.Trim();
 
         await db.SaveChangesAsync();
         await statsService.RecalculateSessionAndUserRecordAsync(userId, solve.SessionId, solve.EventType);
@@ -106,7 +128,8 @@ public class SolvesController(AppDbContext db, WcaStatsService statsService) : C
 
     private static SolveDto MapSolve(Solve s) => new(
         s.Id, s.SessionId, s.EventType, s.RawMs, s.Penalty, s.EffectiveMs,
-        s.Scramble, s.Comment, s.Ao5Ms, s.Ao5Dnf, s.Ao12Ms, s.Ao12Dnf, s.CreatedAt);
+        s.Scramble, s.Comment, s.Ao5Ms, s.Ao5Dnf, s.Ao12Ms, s.Ao12Dnf, s.CreatedAt,
+        s.InspectionMs, s.OllCaseId, s.PllCaseId);
 
     private static SessionStatsDto BuildSessionStats(List<Solve> solvesDesc)
     {

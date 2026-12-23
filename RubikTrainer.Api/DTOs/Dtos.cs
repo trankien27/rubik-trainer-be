@@ -14,9 +14,16 @@ public record CreateSolveRequest(
     int RawMs,
     string Penalty,
     string Scramble,
-    string? Comment);
+    string? Comment,
+    int? InspectionMs = null,
+    string? OllCaseId = null,
+    string? PllCaseId = null);
 
-public record UpdateSolveRequest(string Penalty, string? Comment);
+public record UpdateSolveRequest(
+    string Penalty,
+    string? Comment,
+    string? OllCaseId = null,
+    string? PllCaseId = null);
 
 public record SolveDto(
     Guid Id,
@@ -31,7 +38,10 @@ public record SolveDto(
     bool Ao5Dnf,
     int? Ao12Ms,
     bool Ao12Dnf,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    int? InspectionMs = null,
+    string? OllCaseId = null,
+    string? PllCaseId = null);
 
 public record SessionStatsDto(
     int TotalSolves,

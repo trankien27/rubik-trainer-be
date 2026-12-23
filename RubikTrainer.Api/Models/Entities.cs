@@ -60,6 +60,9 @@ public class Solve
     public int? EffectiveMs { get; set; }
     public string Scramble { get; set; } = string.Empty;
     public string? Comment { get; set; }
+    public int? InspectionMs { get; set; }
+    public string? OllCaseId { get; set; }
+    public string? PllCaseId { get; set; }
     public int? Ao5Ms { get; set; }
     public int? Ao12Ms { get; set; }
     public bool Ao5Dnf { get; set; }
