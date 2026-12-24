@@ -1,3 +1,5 @@
+using System.Data;
+using System.Diagnostics;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
@@ -345,6 +347,86 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
         await db.SaveChangesAsync();
         appCache.InvalidateTheme();
         return Ok(new ThemeSettingDto(normalized, now));
+    }
+
+    [HttpPost("sql")]
+    public async Task<ActionResult<AdminSqlResponse>> ExecuteSql([FromBody] AdminSqlRequest req)
+    {
+        if (!await IsCurrentUserAdminAsync())
+            return Forbid();
+
+        var sql = req.Sql?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(sql))
+            return BadRequest(new { message = "Vui lòng nhập câu lệnh SQL." });
+
+        const int maxRows = 200;
+        var sw = Stopwatch.StartNew();
+        var conn = db.Database.GetDbConnection();
+        var shouldClose = conn.State != ConnectionState.Open;
+
+        try
+        {
+            if (shouldClose) await conn.OpenAsync();
+
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.CommandTimeout = 15;
+
+            var columns = new List<string>();
+            var rows = new List<List<string?>>();
+            var truncated = false;
+            var affectedRows = 0;
+
+            await using var reader = await cmd.ExecuteReaderAsync();
+            affectedRows = reader.RecordsAffected;
+
+            if (reader.FieldCount > 0)
+            {
+                for (var i = 0; i < reader.FieldCount; i++)
+                {
+                    columns.Add(reader.GetName(i));
+                }
+
+                while (await reader.ReadAsync())
+                {
+                    if (rows.Count >= maxRows)
+                    {
+                        truncated = true;
+                        break;
+                    }
+                    var row = new List<string?>(reader.FieldCount);
+                    for (var i = 0; i < reader.FieldCount; i++)
+                    {
+                        if (reader.IsDBNull(i)) row.Add(null);
+                        else row.Add(Convert.ToString(reader.GetValue(i)));
+                    }
+                    rows.Add(row);
+                }
+            }
+
+            sw.Stop();
+
+            // If statement mutated data, invalidate global caches immediately
+            if (affectedRows > 0 || sql.Contains("DELETE", StringComparison.OrdinalIgnoreCase) ||
+                sql.Contains("UPDATE", StringComparison.OrdinalIgnoreCase) ||
+                sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
+            {
+                appCache.InvalidateGlobalLeaderboards();
+                appCache.InvalidateTheme();
+                appCache.InvalidateDailyLeaderboard(DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd"));
+            }
+
+            return Ok(new AdminSqlResponse(columns, rows, Math.Max(0, affectedRows), truncated, sw.ElapsedMilliseconds));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = $"Lỗi SQL: {ex.Message}" });
+        }
+        finally
+        {
+            if (shouldClose && conn.State == ConnectionState.Open)
+                await conn.CloseAsync();
+        }
     }
 
     private static string GenerateTemporaryPassword()

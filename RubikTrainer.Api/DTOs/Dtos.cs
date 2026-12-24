@@ -133,6 +133,15 @@ public record AdminResetPasswordResponse(Guid UserId, string Username, string Te
 
 public record AdminSetRoleRequest(int Role);
 
+public record AdminSqlRequest(string Sql);
+
+public record AdminSqlResponse(
+    List<string> Columns,
+    List<List<string?>> Rows,
+    int AffectedRows,
+    bool Truncated,
+    long ElapsedMs);
+
 public record AdminUserSessionSummaryDto(Guid Id, string Name, string EventType, int SolveCount, DateTime CreatedAt);
 
 public record AdminUserSolveDto(
