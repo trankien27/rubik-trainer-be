@@ -6,12 +6,13 @@ using Microsoft.EntityFrameworkCore;
 using RubikTrainer.Api.Data;
 using RubikTrainer.Api.DTOs;
 using RubikTrainer.Api.Models;
+using RubikTrainer.Api.Services;
 
 namespace RubikTrainer.Api.Controllers;
 
 [ApiController]
 [Route("api/daily")]
-public class DailyChallengeController(AppDbContext db) : ControllerBase
+public class DailyChallengeController(AppDbContext db, AppCacheService appCache) : ControllerBase
 {
     private static readonly string[] Faces = ["R", "L", "U", "D", "F", "B"];
     private static readonly int[] Axis = [0, 0, 1, 1, 2, 2];
@@ -86,26 +87,32 @@ public class DailyChallengeController(AppDbContext db) : ControllerBase
         var scrambles = GenerateDailyScrambles(dateKey);
         var currentUserId = TryGetCurrentUserId();
 
-        var rows = await db.DailyChallengeEntries
-            .AsNoTracking()
-            .Include(e => e.User)
-            .Where(e => e.DateKey == dateKey)
-            .OrderBy(e => e.Ao5Dnf)
-            .ThenBy(e => e.Ao5Ms ?? int.MaxValue)
-            .ThenBy(e => e.BestSingleMs ?? int.MaxValue)
-            .ThenBy(e => e.SubmittedAt)
-            .Take(50)
-            .ToListAsync();
+        var leaderboard = await appCache.GetOrCreateAsync(
+            appCache.DailyLeaderboardKey(dateKey),
+            TimeSpan.FromSeconds(45),
+            async () =>
+            {
+                var rows = await db.DailyChallengeEntries
+                    .AsNoTracking()
+                    .Include(e => e.User)
+                    .Where(e => e.DateKey == dateKey)
+                    .OrderBy(e => e.Ao5Dnf)
+                    .ThenBy(e => e.Ao5Ms ?? int.MaxValue)
+                    .ThenBy(e => e.BestSingleMs ?? int.MaxValue)
+                    .ThenBy(e => e.SubmittedAt)
+                    .Take(50)
+                    .ToListAsync();
 
-        var leaderboard = rows.Select((r, idx) => new DailyLeaderboardEntryDto(
-            idx + 1,
-            r.UserId,
-            r.User.Username,
-            r.User.DisplayName,
-            r.Ao5Ms,
-            r.Ao5Dnf,
-            r.BestSingleMs,
-            r.SubmittedAt)).ToList();
+                return rows.Select((r, idx) => new DailyLeaderboardEntryDto(
+                    idx + 1,
+                    r.UserId,
+                    r.User.Username,
+                    r.User.DisplayName,
+                    r.Ao5Ms,
+                    r.Ao5Dnf,
+                    r.BestSingleMs,
+                    r.SubmittedAt)).ToList();
+            });
 
         DailyLeaderboardEntryDto? myEntry = null;
         List<DailySolveItemDto>? mySolves = null;
@@ -113,11 +120,10 @@ public class DailyChallengeController(AppDbContext db) : ControllerBase
         if (currentUserId.HasValue)
         {
             myEntry = leaderboard.FirstOrDefault(x => x.UserId == currentUserId.Value);
-            var myRow = rows.FirstOrDefault(x => x.UserId == currentUserId.Value)
-                ?? await db.DailyChallengeEntries
-                    .AsNoTracking()
-                    .Include(e => e.User)
-                    .FirstOrDefaultAsync(e => e.DateKey == dateKey && e.UserId == currentUserId.Value);
+            var myRow = await db.DailyChallengeEntries
+                .AsNoTracking()
+                .Include(e => e.User)
+                .FirstOrDefaultAsync(e => e.DateKey == dateKey && e.UserId == currentUserId.Value);
 
             if (myRow is not null)
             {
@@ -198,6 +204,7 @@ public class DailyChallengeController(AppDbContext db) : ControllerBase
         }
 
         await db.SaveChangesAsync();
+        appCache.InvalidateDailyLeaderboard(dateKey);
         return await GetToday();
     }
 }

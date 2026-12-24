@@ -34,7 +34,7 @@ public static class ScrambleGenerator
 
 public record AverageResult(int? ValueMs, bool IsDnf);
 
-public class WcaStatsService(AppDbContext db)
+public class WcaStatsService(AppDbContext db, AppCacheService appCache)
 {
     private const int MinValidLeaderboardMs = 1500; // Basic anti-cheat floor for 3x3
 
@@ -157,5 +157,7 @@ public class WcaStatsService(AppDbContext db)
         record.UpdatedAt = DateTime.UtcNow;
 
         await db.SaveChangesAsync();
+        appCache.InvalidatePersonalLeaderboard(userId, eventType);
+        appCache.InvalidateGlobalLeaderboards();
     }
 }

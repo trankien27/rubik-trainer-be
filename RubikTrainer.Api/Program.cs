@@ -19,7 +19,9 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-// Application services
+// Application services & In-Memory Cache
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<AppCacheService>();
 builder.Services.AddScoped<WcaStatsService>();
 builder.Services.AddSingleton<JwtService>();
 builder.Services.AddSingleton<SoloRoomManager>();

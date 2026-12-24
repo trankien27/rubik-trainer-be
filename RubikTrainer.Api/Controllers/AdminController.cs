@@ -13,7 +13,7 @@ namespace RubikTrainer.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
-public class AdminController(AppDbContext db, WcaStatsService statsService) : ControllerBase
+public class AdminController(AppDbContext db, WcaStatsService statsService, AppCacheService appCache) : ControllerBase
 {
     private Guid CurrentUserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -293,14 +293,21 @@ public class AdminController(AppDbContext db, WcaStatsService statsService) : Co
     {
         try
         {
-            var setting = await db.AppSettings
-                .AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Key == UiThemeSettingKey);
+            var dto = await appCache.GetOrCreateAsync(
+                appCache.ActiveThemeKey,
+                TimeSpan.FromMinutes(10),
+                async () =>
+                {
+                    var setting = await db.AppSettings
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(s => s.Key == UiThemeSettingKey);
 
-            if (setting is null || !AllowedThemes.Contains(setting.Value))
-                return Ok(new ThemeSettingDto(DefaultUiTheme, null));
+                    if (setting is null || !AllowedThemes.Contains(setting.Value))
+                        return new ThemeSettingDto(DefaultUiTheme, null);
 
-            return Ok(new ThemeSettingDto(setting.Value.ToLowerInvariant(), setting.UpdatedAt));
+                    return new ThemeSettingDto(setting.Value.ToLowerInvariant(), setting.UpdatedAt);
+                });
+            return Ok(dto);
         }
         catch
         {
@@ -336,6 +343,7 @@ public class AdminController(AppDbContext db, WcaStatsService statsService) : Co
         }
 
         await db.SaveChangesAsync();
+        appCache.InvalidateTheme();
         return Ok(new ThemeSettingDto(normalized, now));
     }
 
