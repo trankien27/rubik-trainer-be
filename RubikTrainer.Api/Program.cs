@@ -235,6 +235,30 @@ using (var scope = app.Services.CreateScope())
             );
             CREATE INDEX IF NOT EXISTS "IX_RefreshTokens_UserId_ExpiresAt"
                 ON "RefreshTokens" ("UserId", "ExpiresAt");
+
+            INSERT INTO "UserRecords" ("UserId", "EventType", "TotalSolves", "SoloWins", "SoloLosses", "UpdatedAt")
+            SELECT d."UserId", '333', COUNT(*) * 5, 0, 0, NOW()
+            FROM "DailyChallengeEntries" d
+            LEFT JOIN "UserRecords" r ON r."UserId" = d."UserId" AND r."EventType" = '333'
+            WHERE r."UserId" IS NULL
+            GROUP BY d."UserId"
+            ON CONFLICT ("UserId", "EventType") DO NOTHING;
+
+            UPDATE "UserRecords" r
+            SET "TotalSolves" = COALESCE(s.cnt, 0) + COALESCE(d.cnt, 0) * 5
+            FROM (
+                SELECT u."Id" AS "UserId",
+                       (SELECT COUNT(*) FROM "Solves" sv WHERE sv."UserId" = u."Id" AND sv."EventType" = '333') AS cnt
+                FROM "Users" u
+            ) s
+            LEFT JOIN (
+                SELECT "UserId", COUNT(*) AS cnt
+                FROM "DailyChallengeEntries"
+                GROUP BY "UserId"
+            ) d ON d."UserId" = s."UserId"
+            WHERE r."UserId" = s."UserId"
+              AND r."EventType" = '333'
+              AND r."TotalSolves" <> COALESCE(s.cnt, 0) + COALESCE(d.cnt, 0) * 5;
         """);
 
         // Promote configured admin emails/usernames if provided (Admin:Emails / Admin:Usernames)

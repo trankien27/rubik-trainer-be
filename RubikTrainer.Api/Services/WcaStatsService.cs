@@ -116,12 +116,23 @@ public class WcaStatsService(AppDbContext db, AppCacheService appCache)
 
         await db.SaveChangesAsync();
 
-        // Now recalculate UserRecord across ALL sessions of this user for this eventType
+        await RecalculateUserRecordAsync(userId, eventType);
+    }
+
+    /// <summary>
+    /// Recomputes UserRecord across all sessions + Daily Challenge solves (5 per daily entry for 3x3x3).
+    /// </summary>
+    public async Task RecalculateUserRecordAsync(Guid userId, string eventType = "333")
+    {
         var allUserSolves = await db.Solves
             .AsNoTracking()
             .Where(s => s.UserId == userId && s.EventType == eventType)
             .Select(s => new { s.Id, s.EffectiveMs, s.Ao5Ms, s.Ao12Ms })
             .ToListAsync();
+
+        var dailySolveCount = string.Equals(eventType, "333", StringComparison.OrdinalIgnoreCase)
+            ? await db.DailyChallengeEntries.CountAsync(e => e.UserId == userId) * 5
+            : 0;
 
         var bestSingle = allUserSolves
             .Where(s => s.EffectiveMs.HasValue && s.EffectiveMs.Value >= MinValidLeaderboardMs)
@@ -153,7 +164,7 @@ public class WcaStatsService(AppDbContext db, AppCacheService appCache)
         record.BestSingleSolveId = bestSingle?.Id;
         record.BestAo5Ms = bestAo5;
         record.BestAo12Ms = bestAo12;
-        record.TotalSolves = allUserSolves.Count;
+        record.TotalSolves = allUserSolves.Count + dailySolveCount;
         record.UpdatedAt = DateTime.UtcNow;
 
         await db.SaveChangesAsync();

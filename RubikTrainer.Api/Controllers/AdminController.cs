@@ -35,7 +35,7 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
             return Forbid();
 
         var totalUsers = await db.Users.CountAsync();
-        var totalSolves = await db.Solves.CountAsync();
+        var totalSolves = await db.Solves.CountAsync() + await db.DailyChallengeEntries.CountAsync() * 5;
         var totalMatches = await db.Matches.CountAsync();
         var adminCount = await db.Users.CountAsync(u => u.Role == UserRole.Admin);
 
@@ -61,7 +61,8 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
                 u.Role,
                 u.CreatedAt,
                 Record = u.Records.FirstOrDefault(r => r.EventType == "333"),
-                SolveCount = u.Solves.Count
+                SolveCount = u.Solves.Count,
+                DailySolveCount = db.DailyChallengeEntries.Count(e => e.UserId == u.Id) * 5
             })
             .ToListAsync();
 
@@ -71,7 +72,7 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
             u.Username,
             u.DisplayName,
             u.Role,
-            u.Record?.TotalSolves ?? u.SolveCount,
+            u.Record?.TotalSolves ?? (u.SolveCount + u.DailySolveCount),
             u.Record?.BestSingleMs,
             u.Record?.BestAo5Ms,
             u.Record?.BestAo12Ms,
@@ -102,7 +103,8 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
                 u.Role,
                 u.CreatedAt,
                 Record = u.Records.FirstOrDefault(r => r.EventType == "333"),
-                SolveCount = u.Solves.Count
+                SolveCount = u.Solves.Count,
+                DailySolveCount = db.DailyChallengeEntries.Count(e => e.UserId == u.Id) * 5
             })
             .FirstOrDefaultAsync();
 
@@ -115,7 +117,7 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
             userRow.Username,
             userRow.DisplayName,
             userRow.Role,
-            userRow.Record?.TotalSolves ?? userRow.SolveCount,
+            userRow.Record?.TotalSolves ?? (userRow.SolveCount + userRow.DailySolveCount),
             userRow.Record?.BestSingleMs,
             userRow.Record?.BestAo5Ms,
             userRow.Record?.BestAo12Ms,
@@ -238,6 +240,7 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
 
         var rec = await db.UserRecords.AsNoTracking().FirstOrDefaultAsync(r => r.UserId == id && r.EventType == "333");
         var solveCount = await db.Solves.CountAsync(s => s.UserId == id);
+        var dailySolveCount = await db.DailyChallengeEntries.CountAsync(e => e.UserId == id) * 5;
 
         return Ok(new AdminUserDto(
             user.Id,
@@ -245,7 +248,7 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
             user.Username,
             user.DisplayName,
             user.Role,
-            rec?.TotalSolves ?? solveCount,
+            rec?.TotalSolves ?? (solveCount + dailySolveCount),
             rec?.BestSingleMs,
             rec?.BestAo5Ms,
             rec?.BestAo12Ms,

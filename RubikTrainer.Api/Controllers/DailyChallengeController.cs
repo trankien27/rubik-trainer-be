@@ -12,7 +12,7 @@ namespace RubikTrainer.Api.Controllers;
 
 [ApiController]
 [Route("api/daily")]
-public class DailyChallengeController(AppDbContext db, AppCacheService appCache) : ControllerBase
+public class DailyChallengeController(AppDbContext db, AppCacheService appCache, WcaStatsService statsService) : ControllerBase
 {
     private static readonly string[] Faces = ["R", "L", "U", "D", "F", "B"];
     private static readonly int[] Axis = [0, 0, 1, 1, 2, 2];
@@ -204,6 +204,7 @@ public class DailyChallengeController(AppDbContext db, AppCacheService appCache)
         }
 
         await db.SaveChangesAsync();
+        await statsService.RecalculateUserRecordAsync(currentUserId.Value, "333");
         appCache.InvalidateDailyLeaderboard(dateKey);
         return await GetToday();
     }
