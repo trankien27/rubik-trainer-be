@@ -47,14 +47,76 @@ public class SoloHub(
 
     public async Task<SoloRoomSnapshot> JoinRoom(string roomCode)
     {
-        var (snapshot, error) = roomManager.JoinRoom(roomCode, CurrentUserId, CurrentDisplayName, Context.ConnectionId);
+        var (snapshot, sysMsg, error) = roomManager.JoinRoom(roomCode, CurrentUserId, CurrentDisplayName, Context.ConnectionId);
         if (error is not null || snapshot is null)
             throw new HubException(error ?? "Không thể tham gia phòng.");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, snapshot.RoomCode);
         await Clients.OthersInGroup(snapshot.RoomCode).SendAsync("OpponentConnectionChanged", CurrentUserId, false, 0);
         await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        if (sysMsg is not null)
+            await Clients.Group(snapshot.RoomCode).SendAsync("RoomChatMessage", sysMsg);
         await NotifyFriendsPresenceAsync(CurrentUserId, isOnline: true);
+        return snapshot;
+    }
+
+    public async Task<SoloRoomSnapshot> SwitchSlot(string roomCode, string targetSlot)
+    {
+        var (snapshot, sysMsg, error) = roomManager.SwitchSlot(
+            roomCode, CurrentUserId, CurrentDisplayName, Context.ConnectionId, targetSlot);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể đổi vị trí.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        if (sysMsg is not null)
+            await Clients.Group(snapshot.RoomCode).SendAsync("RoomChatMessage", sysMsg);
+        return snapshot;
+    }
+
+    public async Task<SoloRoomSnapshot> MoveUserToSlot(string roomCode, Guid targetUserId, string targetSlot)
+    {
+        var (snapshot, sysMsg, error) = roomManager.MoveUserToSlot(
+            roomCode, CurrentUserId, targetUserId, targetSlot);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể sắp xếp vị trí.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        if (sysMsg is not null)
+            await Clients.Group(snapshot.RoomCode).SendAsync("RoomChatMessage", sysMsg);
+        return snapshot;
+    }
+
+    public async Task<SoloRoomSnapshot> SwapSides(string roomCode)
+    {
+        var (snapshot, sysMsg, error) = roomManager.SwapSides(roomCode, CurrentUserId);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể đổi bên.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        if (sysMsg is not null)
+            await Clients.Group(snapshot.RoomCode).SendAsync("RoomChatMessage", sysMsg);
+        return snapshot;
+    }
+
+    public async Task<SoloRoomSnapshot> UpdateRoomFormat(string roomCode, string format)
+    {
+        var (snapshot, error) = roomManager.UpdateRoomFormat(roomCode, CurrentUserId, format);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể đổi thể thức.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        return snapshot;
+    }
+
+    public async Task<SoloRoomSnapshot> StartMatch(string roomCode)
+    {
+        var (snapshot, sysMsg, error) = roomManager.StartMatch(roomCode, CurrentUserId);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể bắt đầu trận đấu.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        if (sysMsg is not null)
+            await Clients.Group(snapshot.RoomCode).SendAsync("RoomChatMessage", sysMsg);
         return snapshot;
     }
 
