@@ -24,6 +24,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AppCacheService>();
 builder.Services.AddScoped<WcaStatsService>();
 builder.Services.AddSingleton<JwtService>();
+builder.Services.AddSingleton<OnlinePresenceService>();
 builder.Services.AddSingleton<SoloRoomManager>();
 
 // JWT Authentication (supports both Bearer header & SignalR ?access_token=...)
@@ -235,6 +236,18 @@ using (var scope = app.Services.CreateScope())
             );
             CREATE INDEX IF NOT EXISTS "IX_RefreshTokens_UserId_ExpiresAt"
                 ON "RefreshTokens" ("UserId", "ExpiresAt");
+
+            CREATE TABLE IF NOT EXISTS "Friendships" (
+                "Id" uuid PRIMARY KEY,
+                "RequesterId" uuid NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "AddresseeId" uuid NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "Status" varchar(16) NOT NULL DEFAULT 'PENDING',
+                "CreatedAt" timestamp with time zone NOT NULL DEFAULT NOW(),
+                "RespondedAt" timestamp with time zone NULL,
+                CONSTRAINT "UQ_Friendships_Requester_Addressee" UNIQUE ("RequesterId", "AddresseeId")
+            );
+            CREATE INDEX IF NOT EXISTS "IX_Friendships_AddresseeId_Status"
+                ON "Friendships" ("AddresseeId", "Status");
 
             INSERT INTO "UserRecords" ("UserId", "EventType", "TotalSolves", "SoloWins", "SoloLosses", "UpdatedAt")
             SELECT d."UserId", '333', COUNT(*) * 5, 0, 0, NOW()

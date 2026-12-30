@@ -30,11 +30,27 @@ public class SoloRoundRecord
     public Guid? WinnerId { get; set; }
 }
 
+public record SoloChatMessage(
+    string Id,
+    Guid SenderId,
+    string SenderName,
+    string Content,
+    string Kind, // "text" | "sticker" | "system"
+    DateTime SentAtUtc);
+
+public record SoloRoomInvite(
+    string RoomCode,
+    string Format,
+    Guid FromUserId,
+    string FromDisplayName,
+    DateTime SentAtUtc);
+
 public class SoloRoom
 {
     public string RoomCode { get; set; } = string.Empty;
     public string Format { get; set; } = "FIRST_TO_5"; // FIRST_TO_5 | BO5 | AO5
     public string Status { get; set; } = "WAITING"; // WAITING | IN_PROGRESS | FINISHED
+    public int MatchNumber { get; set; } = 1;
     public int CurrentRound { get; set; } = 1;
     public string CurrentScramble { get; set; } = string.Empty;
     public SoloPlayerState Player1 { get; set; } = null!;
@@ -43,6 +59,10 @@ public class SoloRoom
     public int? P1Ao5Ms { get; set; }
     public int? P2Ao5Ms { get; set; }
     public List<SoloRoundRecord> Rounds { get; set; } = new();
+    public List<SoloChatMessage> ChatMessages { get; set; } = new();
+    public HashSet<Guid> RematchVotes { get; } = new();
+    public string? RematchRequestedFormat { get; set; }
+    public HashSet<Guid> LeftUserIds { get; } = new();
     public HashSet<string> SpectatorConnectionIds { get; } = new();
     public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
     public object SyncLock { get; } = new();
@@ -60,7 +80,11 @@ public record SoloRoomSnapshot(
     int? P1Ao5Ms,
     int? P2Ao5Ms,
     List<SoloRoundRecord> Rounds,
-    int SpectatorCount = 0);
+    int SpectatorCount = 0,
+    int MatchNumber = 1,
+    List<Guid>? RematchVotes = null,
+    List<Guid>? LeftUserIds = null,
+    List<SoloChatMessage>? ChatMessages = null);
 
 public record SoloPlayerView(
     Guid UserId,
@@ -335,6 +359,21 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
                 // Award forfeit win to remaining player
                 room.Status = "FINISHED";
                 room.WinnerId = room.Player1.UserId == userId ? room.Player2.UserId : room.Player1.UserId;
+                room.LeftUserIds.Add(userId);
+                room.RematchVotes.Remove(userId);
+                return (code, ToSnapshot(room));
+            }
+
+            if (room.Status == "FINISHED")
+            {
+                room.LeftUserIds.Add(userId);
+                room.RematchVotes.Remove(userId);
+                var p2Left = room.Player2 is null || room.LeftUserIds.Contains(room.Player2.UserId);
+                if (room.LeftUserIds.Contains(room.Player1.UserId) && p2Left)
+                {
+                    _rooms.TryRemove(code, out _);
+                    return (code, null);
+                }
                 return (code, ToSnapshot(room));
             }
 
@@ -505,11 +544,183 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
 
     public bool IsUserInRoom(string roomCode, Guid userId)
     {
-        var code = roomCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        var code = NormalizeCode(roomCode);
         if (!_rooms.TryGetValue(code, out var room)) return false;
         lock (room.SyncLock)
         {
             return room.Player1.UserId == userId || room.Player2?.UserId == userId;
+        }
+    }
+
+    public bool IsUserInAnyActiveRoom(Guid userId)
+    {
+        foreach (var kv in _rooms)
+        {
+            var room = kv.Value;
+            lock (room.SyncLock)
+            {
+                if (room.Status == "FINISHED" && room.LeftUserIds.Contains(userId))
+                    continue;
+                if (room.Player1.UserId == userId || room.Player2?.UserId == userId)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    public (SoloChatMessage? Message, string? Error) AddChatMessage(
+        string roomCode,
+        Guid userId,
+        string displayName,
+        string content,
+        string kind)
+    {
+        var code = NormalizeCode(roomCode);
+        if (!_rooms.TryGetValue(code, out var room))
+            return (null, "Phòng không tồn tại.");
+
+        var trimmed = (content ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return (null, "Nội dung tin nhắn trống.");
+        if (trimmed.Length > 300)
+            trimmed = trimmed[..300];
+
+        var normKind = kind?.ToLowerInvariant() == "sticker" ? "sticker" : "text";
+
+        lock (room.SyncLock)
+        {
+            if (room.Player1.UserId != userId && room.Player2?.UserId != userId)
+                return (null, "Bạn không thuộc phòng này.");
+
+            room.LastActivityUtc = DateTime.UtcNow;
+            var msg = new SoloChatMessage(
+                Guid.NewGuid().ToString("N")[..12],
+                userId,
+                displayName,
+                trimmed,
+                normKind,
+                DateTime.UtcNow);
+
+            room.ChatMessages.Add(msg);
+            if (room.ChatMessages.Count > 100)
+                room.ChatMessages.RemoveAt(0);
+
+            return (msg, null);
+        }
+    }
+
+    public (SoloRoomSnapshot? Snapshot, SoloChatMessage? SystemMsg, string? Error) RequestRematch(
+        string roomCode,
+        Guid userId,
+        string? nextFormat = null)
+    {
+        var code = NormalizeCode(roomCode);
+        if (!_rooms.TryGetValue(code, out var room))
+            return (null, null, "Phòng không còn tồn tại.");
+
+        lock (room.SyncLock)
+        {
+            if (room.Status != "FINISHED" || room.Player2 is null)
+                return (null, null, "Chỉ có thể đấu lại sau khi trận đấu kết thúc.");
+
+            if (room.Player1.UserId != userId && room.Player2.UserId != userId)
+                return (null, null, "Bạn không thuộc phòng này.");
+
+            if (room.LeftUserIds.Count > 0)
+                return (null, null, "Đối thủ đã rời phòng, không thể đấu lại.");
+
+            room.LastActivityUtc = DateTime.UtcNow;
+
+            if (!string.IsNullOrWhiteSpace(nextFormat))
+            {
+                var norm = nextFormat.Trim().ToUpperInvariant();
+                if (norm is "FIRST_TO_5" or "BO5" or "AO5")
+                    room.RematchRequestedFormat = norm;
+            }
+
+            room.RematchVotes.Add(userId);
+            SoloChatMessage? sysMsg = null;
+
+            // Both players agreed -> reset room in-place!
+            if (room.RematchVotes.Contains(room.Player1.UserId) && room.RematchVotes.Contains(room.Player2.UserId))
+            {
+                room.MatchNumber++;
+                if (!string.IsNullOrEmpty(room.RematchRequestedFormat))
+                    room.Format = room.RematchRequestedFormat;
+
+                room.RematchRequestedFormat = null;
+                room.RematchVotes.Clear();
+                room.LeftUserIds.Clear();
+                room.Status = "IN_PROGRESS";
+                room.CurrentRound = 1;
+                room.CurrentScramble = ScrambleGenerator.Generate3x3();
+                room.WinnerId = null;
+                room.P1Ao5Ms = null;
+                room.P2Ao5Ms = null;
+                room.Rounds.Clear();
+
+                room.Player1.Score = 0;
+                ResetPlayerForNextRound(room.Player1);
+                room.Player2.Score = 0;
+                ResetPlayerForNextRound(room.Player2);
+
+                sysMsg = new SoloChatMessage(
+                    Guid.NewGuid().ToString("N")[..12],
+                    Guid.Empty,
+                    "Hệ thống",
+                    $"🔄 Bắt đầu trận đấu lại (Trận #{room.MatchNumber} • {room.Format.Replace("_", " ")})!",
+                    "system",
+                    DateTime.UtcNow);
+                room.ChatMessages.Add(sysMsg);
+                if (room.ChatMessages.Count > 100)
+                    room.ChatMessages.RemoveAt(0);
+            }
+
+            return (ToSnapshot(room), sysMsg, null);
+        }
+    }
+
+    public (SoloRoomSnapshot? Snapshot, string? Error) CancelRematch(string roomCode, Guid userId)
+    {
+        var code = NormalizeCode(roomCode);
+        if (!_rooms.TryGetValue(code, out var room))
+            return (null, "Phòng không tồn tại.");
+
+        lock (room.SyncLock)
+        {
+            if (room.Status != "FINISHED")
+                return (ToSnapshot(room), null);
+
+            room.RematchVotes.Remove(userId);
+            return (ToSnapshot(room), null);
+        }
+    }
+
+    public (SoloRoomInvite? Invite, string? Error) BuildRoomInvite(
+        string roomCode,
+        Guid inviterUserId,
+        string inviterDisplayName)
+    {
+        var code = NormalizeCode(roomCode);
+        if (!_rooms.TryGetValue(code, out var room))
+            return (null, "Phòng không tồn tại hoặc đã hết hạn.");
+
+        lock (room.SyncLock)
+        {
+            if (room.Status != "WAITING" || room.Player2 is not null)
+                return (null, "Phòng đã đủ người hoặc trận đấu đã bắt đầu.");
+
+            if (room.Player1.UserId != inviterUserId)
+                return (null, "Chỉ chủ phòng mới có thể mời bạn vào phòng.");
+
+            room.LastActivityUtc = DateTime.UtcNow;
+            var invite = new SoloRoomInvite(
+                room.RoomCode,
+                room.Format,
+                inviterUserId,
+                inviterDisplayName,
+                DateTime.UtcNow);
+            return (invite, null);
         }
     }
 
@@ -540,7 +751,11 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         r.P1Ao5Ms,
         r.P2Ao5Ms,
         r.Rounds.ToList(),
-        r.SpectatorConnectionIds.Count
+        r.SpectatorConnectionIds.Count,
+        r.MatchNumber,
+        r.RematchVotes.ToList(),
+        r.LeftUserIds.ToList(),
+        r.ChatMessages.ToList()
     );
 
     private static string GenerateCode()

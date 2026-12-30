@@ -377,3 +377,37 @@ public record PlayerAnalyticsResponse(
     AnalyticsCfopDto Cfop,
     AnalyticsHabitsDto Habits,
     AnalyticsBattleDto Battle);
+
+// ===== Friends & Online Invites =====
+public record FriendItemDto(
+    Guid UserId,
+    string Username,
+    string DisplayName,
+    bool IsOnline,
+    bool InRoom,
+    int SoloWins,
+    int SoloLosses,
+    int? BestSingleMs,
+    DateTime Since);
+
+public record FriendRequestItemDto(
+    Guid FriendshipId,
+    Guid UserId,
+    string Username,
+    string DisplayName,
+    bool IsOnline,
+    DateTime CreatedAt);
+
+public record FriendsOverviewDto(
+    List<FriendItemDto> Friends,
+    List<FriendRequestItemDto> IncomingRequests,
+    List<FriendRequestItemDto> OutgoingRequests);
+
+public record UserSearchItemDto(
+    Guid UserId,
+    string Username,
+    string DisplayName,
+    bool IsOnline,
+    string RelationStatus); // NONE | FRIEND | PENDING_OUT | PENDING_IN
+
+public record SendFriendRequestDto(Guid? TargetUserId, string? Username);

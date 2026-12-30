@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DailyChallengeEntry> DailyChallengeEntries => Set<DailyChallengeEntry>();
     public DbSet<LlComboSolve> LlComboSolves => Set<LlComboSolve>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<Friendship> Friendships => Set<Friendship>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -184,6 +185,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(x => x.User)
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Friendship>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.RequesterId, x.AddresseeId }).IsUnique();
+            e.HasIndex(x => new { x.AddresseeId, x.Status });
+            e.Property(x => x.Status).HasMaxLength(16).IsRequired();
+            e.HasOne(x => x.Requester)
+                .WithMany()
+                .HasForeignKey(x => x.RequesterId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Addressee)
+                .WithMany()
+                .HasForeignKey(x => x.AddresseeId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

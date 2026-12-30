@@ -197,3 +197,22 @@ public class RefreshToken
 
     public User User { get; set; } = null!;
 }
+
+public static class FriendshipStatus
+{
+    public const string Pending = "PENDING";
+    public const string Accepted = "ACCEPTED";
+}
+
+public class Friendship
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RequesterId { get; set; }
+    public Guid AddresseeId { get; set; }
+    public string Status { get; set; } = FriendshipStatus.Pending;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? RespondedAt { get; set; }
+
+    public User Requester { get; set; } = null!;
+    public User Addressee { get; set; } = null!;
+}
