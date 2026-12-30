@@ -231,3 +231,149 @@ public record LlComboStateResponse(List<LlComboSolveDto> Solves);
 public record UpdateAlgPracticeSolveRequest(string Penalty);
 
 public record SetLearnedCaseRequest(string Category, bool Learned);
+
+// ===== Player Analytics =====
+public record AnalyticsInsightDto(
+    string Badge,
+    string Tone, // info | success | warning | danger
+    string Text,
+    string TargetTab); // overview | cfop | habits | battle
+
+public record AnalyticsKpiDto(
+    int TotalSolves,
+    int ValidSolves,
+    int? BestSingleMs,
+    int? BestAo5Ms,
+    int? BestAo12Ms,
+    int? CurrentAo50Ms,
+    int? PreviousAo50Ms,
+    int? MeanMs,
+    int? StdDevMs,
+    double? CvPct,
+    int OkCount,
+    int Plus2Count,
+    int DnfCount,
+    int CurrentStreakDays,
+    int LongestStreakDays);
+
+public record AnalyticsTrendPointDto(
+    string Label,
+    DateTime Timestamp,
+    int? SingleMs,
+    int? Ao5Ms,
+    int? Ao12Ms,
+    int? Ao50Ms,
+    bool IsPbSingle,
+    bool IsPbAo5);
+
+public record AnalyticsHistogramBinDto(
+    string Label,
+    int MinMs,
+    int MaxMs,
+    int Count);
+
+public record AnalyticsInspectionBucketDto(
+    string Label,
+    string Tone, // success | warning | danger | info
+    int Count,
+    double Pct,
+    int? AvgSolveMs);
+
+public record AnalyticsInspectionDto(
+    int SampleCount,
+    int? AvgInspectionMs,
+    List<AnalyticsInspectionBucketDto> Buckets);
+
+public record AnalyticsAlgMasteryItemDto(
+    string Category,
+    string Label,
+    int LearnedCount,
+    int TotalCount,
+    int SlowCount);
+
+public record AnalyticsLlComboSummaryDto(
+    int ComboCount,
+    int? AvgComboMs,
+    int? AvgSeparateSumMs,
+    int? TransitionOverheadMs);
+
+public record AnalyticsWeakCaseDto(
+    string CaseId,
+    string Category,
+    int AvgMs,
+    int DiffMs,
+    int Count,
+    double PenaltyRatePct,
+    int? DaysSinceLastPractice,
+    string Tag);
+
+public record AnalyticsCfopDto(
+    List<AnalyticsAlgMasteryItemDto> Mastery,
+    AnalyticsLlComboSummaryDto LlCombo,
+    List<AnalyticsWeakCaseDto> WeakCases);
+
+public record AnalyticsHeatmapDayDto(string DateKey, int Count);
+
+public record AnalyticsTimeOfDayDto(
+    string Slot,
+    int Count,
+    int? AvgMs,
+    double DnfPct,
+    bool IsBest,
+    bool IsWorst);
+
+public record AnalyticsFatiguePointDto(
+    string Bucket,
+    int Count,
+    int? AvgMs);
+
+public record AnalyticsHabitsDto(
+    List<AnalyticsHeatmapDayDto> Heatmap,
+    List<AnalyticsTimeOfDayDto> TimeOfDay,
+    List<AnalyticsFatiguePointDto> FatigueCurve);
+
+public record AnalyticsBattleFormatDto(
+    string Format,
+    int Played,
+    int Wins,
+    double WinratePct);
+
+public record AnalyticsHeadToHeadDto(
+    string OpponentName,
+    int Matches,
+    int Wins,
+    int Losses,
+    double WinratePct,
+    int? MyAvgMs,
+    int? OpponentAvgMs);
+
+public record AnalyticsBattleDto(
+    int TotalMatches,
+    int Wins,
+    int Losses,
+    double WinratePct,
+    int? PracticeAvgMs,
+    int? BattleAvgMs,
+    int? PressureDeltaMs,
+    double PracticePenaltyPct,
+    double BattlePenaltyPct,
+    int ClutchPlayed,
+    int ClutchWins,
+    double ClutchRatePct,
+    List<AnalyticsBattleFormatDto> FormatStats,
+    List<AnalyticsHeadToHeadDto> HeadToHead);
+
+public record PlayerAnalyticsResponse(
+    string EventType,
+    string Range,
+    Guid? SessionId,
+    List<string> AvailableEvents,
+    List<SessionDto> AvailableSessions,
+    AnalyticsKpiDto Kpi,
+    List<AnalyticsInsightDto> Insights,
+    List<AnalyticsTrendPointDto> Trend,
+    List<AnalyticsHistogramBinDto> Histogram,
+    AnalyticsInspectionDto Inspection,
+    AnalyticsCfopDto Cfop,
+    AnalyticsHabitsDto Habits,
+    AnalyticsBattleDto Battle);
