@@ -39,6 +39,7 @@ public class SoloHub(
     {
         var snapshot = roomManager.CreateRoom(CurrentUserId, CurrentDisplayName, Context.ConnectionId, format);
         await Groups.AddToGroupAsync(Context.ConnectionId, snapshot.RoomCode);
+        await Clients.OthersInGroup(snapshot.RoomCode).SendAsync("OpponentConnectionChanged", CurrentUserId, false, 0);
         await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
         await NotifyFriendsPresenceAsync(CurrentUserId, isOnline: true);
         return snapshot;
@@ -51,6 +52,7 @@ public class SoloHub(
             throw new HubException(error ?? "Không thể tham gia phòng.");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, snapshot.RoomCode);
+        await Clients.OthersInGroup(snapshot.RoomCode).SendAsync("OpponentConnectionChanged", CurrentUserId, false, 0);
         await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
         await NotifyFriendsPresenceAsync(CurrentUserId, isOnline: true);
         return snapshot;
@@ -97,6 +99,19 @@ public class SoloHub(
             throw new HubException(error ?? "Không thể gửi kết quả.");
 
         await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+    }
+
+    public async Task SetReady(string roomCode, bool ready = true)
+    {
+        var (snapshot, sysMsg, error) = roomManager.SetPlayerReady(roomCode, CurrentUserId, ready);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể xác nhận sẵn sàng.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+        if (sysMsg is not null)
+        {
+            await Clients.Group(snapshot.RoomCode).SendAsync("RoomChatMessage", sysMsg);
+        }
     }
 
     public async Task RequestRematch(string roomCode, string? nextFormat = null)
@@ -215,7 +230,11 @@ public class SoloHub(
         if (Context.User?.Identity?.IsAuthenticated == true)
         {
             var userId = CurrentUserId;
-            roomManager.HandleDisconnect(Context.ConnectionId, userId);
+            var (roomCode, notifyOpponent, graceSec) = roomManager.HandleDisconnect(Context.ConnectionId, userId);
+            if (notifyOpponent && !string.IsNullOrEmpty(roomCode))
+            {
+                await Clients.OthersInGroup(roomCode).SendAsync("OpponentConnectionChanged", userId, true, graceSec);
+            }
             var (_, wentOffline) = presence.RemoveConnection(Context.ConnectionId);
             if (wentOffline)
             {

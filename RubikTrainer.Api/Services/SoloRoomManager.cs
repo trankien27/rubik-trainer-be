@@ -60,6 +60,7 @@ public class SoloRoom
     public int? P2Ao5Ms { get; set; }
     public List<SoloRoundRecord> Rounds { get; set; } = new();
     public List<SoloChatMessage> ChatMessages { get; set; } = new();
+    public HashSet<Guid> ReadyUserIds { get; } = new();
     public HashSet<Guid> RematchVotes { get; } = new();
     public string? RematchRequestedFormat { get; set; }
     public HashSet<Guid> LeftUserIds { get; } = new();
@@ -84,7 +85,8 @@ public record SoloRoomSnapshot(
     int MatchNumber = 1,
     List<Guid>? RematchVotes = null,
     List<Guid>? LeftUserIds = null,
-    List<SoloChatMessage>? ChatMessages = null);
+    List<SoloChatMessage>? ChatMessages = null,
+    List<Guid>? ReadyUserIds = null);
 
 public record SoloPlayerView(
     Guid UserId,
@@ -183,9 +185,10 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
                 ConnectionId = connectionId,
                 Status = "SCRAMBLING"
             };
-            room.Status = "IN_PROGRESS";
+            // Stay in WAITING until both players confirm Ready
+            room.Status = "WAITING";
+            room.ReadyUserIds.Clear();
             room.CurrentRound = 1;
-            room.CurrentScramble = ScrambleGenerator.Generate3x3();
             _connectionToRoom[connectionId] = code;
             return (ToSnapshot(room), null);
         }
@@ -350,6 +353,12 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         {
             if (room.Status == "WAITING")
             {
+                if (room.Player2 is not null && room.Player2.UserId == userId)
+                {
+                    room.Player2 = null;
+                    room.ReadyUserIds.Clear();
+                    return (code, ToSnapshot(room));
+                }
                 _rooms.TryRemove(code, out _);
                 return (code, null);
             }
@@ -381,13 +390,13 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         }
     }
 
-    public void HandleDisconnect(string connectionId, Guid userId)
+    public (string? RoomCode, bool NotifyOpponent, int GraceSeconds) HandleDisconnect(string connectionId, Guid userId)
     {
         if (!_connectionToRoom.TryRemove(connectionId, out var code))
-            return;
+            return (null, false, 0);
 
         if (!_rooms.TryGetValue(code, out var room))
-            return;
+            return (null, false, 0);
 
         bool shouldScheduleForfeit = false;
         lock (room.SyncLock)
@@ -397,7 +406,7 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
             if (room.Status == "WAITING")
             {
                 room.LastActivityUtc = DateTime.UtcNow;
-                return;
+                return (code, false, 0);
             }
 
             if (room.Status == "IN_PROGRESS" && room.Player2 is not null)
@@ -437,7 +446,10 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
                     await hubContext.Clients.Group(code).SendAsync("RoomStateUpdated", forfeitSnapshot);
                 }
             });
+            return (code, true, (int)DisconnectForfeitGrace.TotalSeconds);
         }
+
+        return (code, false, 0);
     }
 
     private void PruneExpiredWaitingRooms()
@@ -609,6 +621,56 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         }
     }
 
+    public (SoloRoomSnapshot? Snapshot, SoloChatMessage? SystemMsg, string? Error) SetPlayerReady(
+        string roomCode,
+        Guid userId,
+        bool ready)
+    {
+        var code = NormalizeCode(roomCode);
+        if (!_rooms.TryGetValue(code, out var room))
+            return (null, null, "Phòng không tồn tại.");
+
+        lock (room.SyncLock)
+        {
+            if (room.Status != "WAITING")
+                return (ToSnapshot(room), null, null);
+
+            if (room.Player2 is null)
+                return (null, null, "Đang chờ đối thủ vào phòng.");
+
+            if (room.Player1.UserId != userId && room.Player2.UserId != userId)
+                return (null, null, "Bạn không thuộc phòng này.");
+
+            room.LastActivityUtc = DateTime.UtcNow;
+            if (ready) room.ReadyUserIds.Add(userId);
+            else room.ReadyUserIds.Remove(userId);
+
+            SoloChatMessage? sysMsg = null;
+            if (room.ReadyUserIds.Contains(room.Player1.UserId) && room.ReadyUserIds.Contains(room.Player2.UserId))
+            {
+                room.Status = "IN_PROGRESS";
+                room.CurrentRound = 1;
+                room.CurrentScramble = ScrambleGenerator.Generate3x3();
+                room.ReadyUserIds.Clear();
+                ResetPlayerForNextRound(room.Player1);
+                ResetPlayerForNextRound(room.Player2);
+
+                sysMsg = new SoloChatMessage(
+                    Guid.NewGuid().ToString("N")[..12],
+                    Guid.Empty,
+                    "Hệ thống",
+                    "🚀 Cả hai đã sẵn sàng! Trận đấu bắt đầu!",
+                    "system",
+                    DateTime.UtcNow);
+                room.ChatMessages.Add(sysMsg);
+                if (room.ChatMessages.Count > 100)
+                    room.ChatMessages.RemoveAt(0);
+            }
+
+            return (ToSnapshot(room), sysMsg, null);
+        }
+    }
+
     public (SoloRoomSnapshot? Snapshot, SoloChatMessage? SystemMsg, string? Error) RequestRematch(
         string roomCode,
         Guid userId,
@@ -755,7 +817,8 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
         r.MatchNumber,
         r.RematchVotes.ToList(),
         r.LeftUserIds.ToList(),
-        r.ChatMessages.ToList()
+        r.ChatMessages.ToList(),
+        r.ReadyUserIds.ToList()
     );
 
     private static string GenerateCode()
