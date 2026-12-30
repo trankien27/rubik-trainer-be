@@ -283,6 +283,7 @@ public class AdminController(AppDbContext db, WcaStatsService statsService, AppC
     private static readonly HashSet<string> AllowedThemes = new(StringComparer.OrdinalIgnoreCase)
     {
         "stripe",
+        "linear",
         "bento",
         "obsidian",
         "swiss",
