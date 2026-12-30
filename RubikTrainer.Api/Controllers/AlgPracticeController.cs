@@ -170,6 +170,7 @@ public class AlgPracticeController(AppDbContext db) : ControllerBase
     {
         "f2l" => "f2l",
         "pll" => "pll",
+        "zbll" => "zbll",
         _ => "oll"
     };
 
