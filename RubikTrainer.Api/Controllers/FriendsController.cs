@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -95,20 +97,33 @@ public class FriendsController(
     [HttpGet("search")]
     public async Task<ActionResult<List<UserSearchItemDto>>> SearchUsers([FromQuery] string? q)
     {
-        var query = (q ?? string.Empty).Trim().ToLowerInvariant();
-        if (query.Length < 2)
+        var rawQuery = (q ?? string.Empty).Trim();
+        var normQuery = NormalizeSearch(rawQuery);
+        if (normQuery.Length < 1)
             return Ok(new List<UserSearchItemDto>());
 
         var me = CurrentUserId;
-        var users = await db.Users
+        var allCandidates = await db.Users
             .AsNoTracking()
-            .Where(u => u.Id != me &&
-                        (EF.Functions.ILike(u.Username, $"%{query}%") ||
-                         EF.Functions.ILike(u.DisplayName, $"%{query}%")))
-            .OrderBy(u => u.Username)
-            .Take(15)
+            .Where(u => u.Id != me)
             .Select(u => new { u.Id, u.Username, u.DisplayName })
             .ToListAsync();
+
+        var users = allCandidates
+            .Select(u => new
+            {
+                u.Id,
+                u.Username,
+                u.DisplayName,
+                NormUser = NormalizeSearch(u.Username),
+                NormDisplay = NormalizeSearch(u.DisplayName),
+            })
+            .Where(u => u.NormUser.Contains(normQuery) || u.NormDisplay.Contains(normQuery))
+            .OrderByDescending(u => u.NormUser == normQuery || u.NormDisplay == normQuery)
+            .ThenByDescending(u => u.NormDisplay.StartsWith(normQuery) || u.NormUser.StartsWith(normQuery))
+            .ThenBy(u => u.DisplayName)
+            .Take(15)
+            .ToList();
 
         if (users.Count == 0)
             return Ok(new List<UserSearchItemDto>());
@@ -146,6 +161,21 @@ public class FriendsController(
         return Ok(result);
     }
 
+    private static string NormalizeSearch(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+        var decomposed = input.Trim().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(decomposed.Length);
+        foreach (var ch in decomposed)
+        {
+            var cat = CharUnicodeInfo.GetUnicodeCategory(ch);
+            if (cat == UnicodeCategory.NonSpacingMark) continue;
+            if (ch == 'đ' || ch == 'Đ') sb.Append('d');
+            else sb.Append(char.ToLowerInvariant(ch));
+        }
+        return sb.ToString().Normalize(NormalizationForm.FormC);
+    }
+
     [HttpPost("request")]
     public async Task<IActionResult> SendRequest([FromBody] SendFriendRequestDto req)
     {
@@ -158,8 +188,12 @@ public class FriendsController(
         }
         else if (!string.IsNullOrWhiteSpace(req.Username))
         {
-            var uname = req.Username.Trim().ToLowerInvariant();
-            target = await db.Users.FirstOrDefaultAsync(u => u.Username.ToLower() == uname);
+            var normInput = NormalizeSearch(req.Username);
+            var candidates = await db.Users
+                .Where(u => u.Id != me)
+                .ToListAsync();
+            target = candidates.FirstOrDefault(u => NormalizeSearch(u.Username) == normInput)
+                  ?? candidates.FirstOrDefault(u => NormalizeSearch(u.DisplayName) == normInput);
         }
 
         if (target is null)
