@@ -505,6 +505,12 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
 
         bool shouldPersist = false;
         SoloRoomSnapshot snapshot;
+        int solvedRoundNumber;
+        string solvedScramble;
+        string opponentName;
+        int normalizedRawMs;
+        string submittedPenalty;
+        int? submittedEffectiveMs;
 
         lock (room.SyncLock)
         {
@@ -522,8 +528,17 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
                 _ => SolvePenalty.Ok
             };
 
+            normalizedRawMs = Math.Max(1, rawMs);
+            submittedPenalty = normPenalty;
+            submittedEffectiveMs = SolvePenalty.CalculateEffectiveMs(normalizedRawMs, normPenalty);
+            solvedRoundNumber = room.CurrentRound;
+            solvedScramble = room.CurrentScramble;
+            opponentName = player.UserId == room.Player1.UserId
+                ? room.Player2.DisplayName
+                : room.Player1.DisplayName;
+
             player.CurrentRoundPenalty = normPenalty;
-            player.CurrentRoundEffectiveMs = SolvePenalty.CalculateEffectiveMs(Math.Max(1, rawMs), normPenalty);
+            player.CurrentRoundEffectiveMs = submittedEffectiveMs;
             player.CurrentRoundSubmitted = true;
             player.Status = "DONE";
 
@@ -613,6 +628,16 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
 
             snapshot = ToSnapshot(room);
         }
+
+        await PersistSoloSolveAsync(
+            userId,
+            code,
+            solvedRoundNumber,
+            solvedScramble,
+            normalizedRawMs,
+            submittedPenalty,
+            submittedEffectiveMs,
+            opponentName);
 
         if (shouldPersist)
         {
@@ -838,6 +863,63 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
             return spec.DisplayName;
         }
         return null;
+    }
+
+    private const string SoloSessionName = "Solo 1v1";
+
+    private async Task PersistSoloSolveAsync(
+        Guid userId,
+        string roomCode,
+        int roundNumber,
+        string scramble,
+        int rawMs,
+        string penalty,
+        int? effectiveMs,
+        string opponentName)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var statsService = scope.ServiceProvider.GetRequiredService<WcaStatsService>();
+
+            var soloSession = await db.Sessions
+                .FirstOrDefaultAsync(s => s.UserId == userId && s.EventType == "333" && s.Name == SoloSessionName);
+
+            if (soloSession is null)
+            {
+                soloSession = new Session
+                {
+                    UserId = userId,
+                    Name = SoloSessionName,
+                    EventType = "333",
+                    IsDefault = false
+                };
+                db.Sessions.Add(soloSession);
+                await db.SaveChangesAsync();
+            }
+
+            var solve = new Solve
+            {
+                SessionId = soloSession.Id,
+                UserId = userId,
+                EventType = "333",
+                RawMs = rawMs,
+                Penalty = penalty,
+                EffectiveMs = effectiveMs,
+                Scramble = scramble.Trim(),
+                Comment = $"Solo 1v1 · Phòng {roomCode} · Ván #{roundNumber} vs {opponentName}"
+            };
+
+            db.Solves.Add(solve);
+            await db.SaveChangesAsync();
+
+            await statsService.RecalculateSessionAndUserRecordAsync(userId, soloSession.Id, "333");
+        }
+        catch
+        {
+            // Keep realtime room responsive even if solve persistence fails transiently
+        }
     }
 
     private async Task PersistFinishedMatchAsync(SoloRoom room)
