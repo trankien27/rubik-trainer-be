@@ -60,7 +60,7 @@ public class SoloRoom
 {
     public string RoomCode { get; set; } = string.Empty;
     public Guid HostUserId { get; set; }
-    public string Format { get; set; } = "FIRST_TO_5"; // FIRST_TO_5 | BO5 | AO5
+    public string Format { get; set; } = "FIRST_TO_5"; // FIRST_TO_5 | BO5 | AO5 | AO12
     public string Status { get; set; } = "WAITING"; // WAITING | IN_PROGRESS | FINISHED
     public int MatchNumber { get; set; } = 1;
     public int CurrentRound { get; set; } = 1;
@@ -583,15 +583,16 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
                     finished = true;
                     room.WinnerId = room.Player1.Score >= 3 ? room.Player1.UserId : room.Player2.UserId;
                 }
-                else if (room.Format == "AO5" && room.Rounds.Count >= 5)
+                else if ((room.Format == "AO5" && room.Rounds.Count >= 5) ||
+                         (room.Format == "AO12" && room.Rounds.Count >= 12))
                 {
                     finished = true;
                     var p1Times = room.Rounds.Select(r => r.P1EffectiveMs).ToList();
                     var p2Times = room.Rounds.Select(r => r.P2EffectiveMs).ToList();
-                    var p1Ao5 = WcaStatsService.CalculateTrimmedAverage(p1Times);
-                    var p2Ao5 = WcaStatsService.CalculateTrimmedAverage(p2Times);
-                    room.P1Ao5Ms = p1Ao5?.ValueMs;
-                    room.P2Ao5Ms = p2Ao5?.ValueMs;
+                    var p1Avg = WcaStatsService.CalculateTrimmedAverage(p1Times);
+                    var p2Avg = WcaStatsService.CalculateTrimmedAverage(p2Times);
+                    room.P1Ao5Ms = p1Avg?.ValueMs;
+                    room.P2Ao5Ms = p2Avg?.ValueMs;
 
                     if (room.P1Ao5Ms.HasValue && (!room.P2Ao5Ms.HasValue || room.P1Ao5Ms.Value < room.P2Ao5Ms.Value))
                     {
@@ -805,6 +806,7 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
     {
         "BO5" => "BO5",
         "AO5" => "AO5",
+        "AO12" => "AO12",
         _ => "FIRST_TO_5"
     };
 
@@ -1122,7 +1124,7 @@ public class SoloRoomManager(IServiceScopeFactory scopeFactory, IHubContext<Solo
             if (!string.IsNullOrWhiteSpace(nextFormat))
             {
                 var norm = nextFormat.Trim().ToUpperInvariant();
-                if (norm is "FIRST_TO_5" or "BO5" or "AO5")
+                if (norm is "FIRST_TO_5" or "BO5" or "AO5" or "AO12")
                     room.RematchRequestedFormat = norm;
             }
 

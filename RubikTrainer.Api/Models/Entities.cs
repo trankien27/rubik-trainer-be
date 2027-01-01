@@ -94,7 +94,7 @@ public class Match
     public Guid Id { get; set; } = Guid.NewGuid();
     public string RoomCode { get; set; } = string.Empty;
     public string EventType { get; set; } = "333";
-    public string Format { get; set; } = "FIRST_TO_5"; // FIRST_TO_5 | BO5 | AO5
+    public string Format { get; set; } = "FIRST_TO_5"; // FIRST_TO_5 | BO5 | AO5 | AO12
     public string Status { get; set; } = "FINISHED";
     public Guid Player1Id { get; set; }
     public Guid Player2Id { get; set; }
