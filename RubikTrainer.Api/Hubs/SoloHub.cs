@@ -163,6 +163,15 @@ public class SoloHub(
         await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
     }
 
+    public async Task UpdateSolvePenalty(string roomCode, int roundNumber, string penalty)
+    {
+        var (snapshot, error) = await roomManager.UpdateSolvePenaltyAsync(roomCode, CurrentUserId, roundNumber, penalty);
+        if (error is not null || snapshot is null)
+            throw new HubException(error ?? "Không thể cập nhật phạt thời gian.");
+
+        await Clients.Group(snapshot.RoomCode).SendAsync("RoomStateUpdated", snapshot);
+    }
+
     public async Task SetReady(string roomCode, bool ready = true)
     {
         var (snapshot, sysMsg, error) = roomManager.SetPlayerReady(roomCode, CurrentUserId, ready);
