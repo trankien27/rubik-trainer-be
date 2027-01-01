@@ -80,6 +80,17 @@ public class LeaderboardController(AppDbContext db, AppCacheService appCache) : 
 
             return normalizedMetric switch
             {
+                "solves" => (await query
+                    .Where(r => r.TotalSolves > 0)
+                    .OrderByDescending(r => r.TotalSolves)
+                    .ThenBy(r => r.BestAo5Ms ?? int.MaxValue)
+                    .Take(limit)
+                    .ToListAsync())
+                    .Select((r, idx) => new GlobalLeaderboardEntryDto(
+                        idx + 1, r.UserId, r.User.Username, r.User.DisplayName,
+                        r.TotalSolves, r.TotalSolves, r.SoloWins, r.UpdatedAt))
+                    .ToList(),
+
                 "single" => (await query
                     .Where(r => r.BestSingleMs != null)
                     .OrderBy(r => r.BestSingleMs)
