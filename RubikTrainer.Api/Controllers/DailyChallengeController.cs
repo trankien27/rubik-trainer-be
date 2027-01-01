@@ -14,10 +14,6 @@ namespace RubikTrainer.Api.Controllers;
 [Route("api/daily")]
 public class DailyChallengeController(AppDbContext db, AppCacheService appCache, WcaStatsService statsService) : ControllerBase
 {
-    private static readonly string[] Faces = ["R", "L", "U", "D", "F", "B"];
-    private static readonly int[] Axis = [0, 0, 1, 1, 2, 2];
-    private static readonly string[] Mods = ["", "'", "2"];
-
     private static string GetTodayKey()
     {
         // UTC+7 (Vietnam daily reset at 00:00 ICT)
@@ -37,19 +33,7 @@ public class DailyChallengeController(AppDbContext db, AppCacheService appCache,
 
         for (var s = 0; s < 5; s++)
         {
-            var moves = new List<string>(20);
-            var lastFace = -1;
-            var secondLastFace = -1;
-            while (moves.Count < 20)
-            {
-                var f = rng.Next(6);
-                if (f == lastFace) continue;
-                if (secondLastFace != -1 && Axis[f] == Axis[lastFace] && f == secondLastFace) continue;
-                moves.Add(Faces[f] + Mods[rng.Next(3)]);
-                secondLastFace = lastFace;
-                lastFace = f;
-            }
-            list.Add(string.Join(' ', moves));
+            list.Add(ScrambleGenerator.Generate3x3(rng));
         }
 
         return list;

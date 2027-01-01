@@ -6,29 +6,20 @@ namespace RubikTrainer.Api.Services;
 
 public static class ScrambleGenerator
 {
-    private static readonly string[] Faces = ["U", "D", "L", "R", "F", "B"];
-    private static readonly int[] Axis = [0, 0, 1, 1, 2, 2]; // U/D=0, L/R=1, F/B=2
-    private static readonly string[] Modifiers = ["", "'", "2"];
-
-    public static string Generate3x3(int length = 20)
+    /// <summary>
+    /// Generates an official WCA-standard Random-State 3x3x3 scramble (Kociemba Two-Phase, <= 21 moves).
+    /// </summary>
+    public static string Generate3x3(int maxDepth = 21)
     {
-        var moves = new List<string>(length);
-        int lastFace = -1;
-        int secondLastFace = -1;
+        return WcaScrambler3x3.Generate(maxDepth);
+    }
 
-        while (moves.Count < length)
-        {
-            int face = Random.Shared.Next(Faces.Length);
-            if (face == lastFace) continue;
-            if (secondLastFace != -1 && Axis[face] == Axis[lastFace] && face == secondLastFace) continue;
-
-            string mod = Modifiers[Random.Shared.Next(Modifiers.Length)];
-            moves.Add(Faces[face] + mod);
-            secondLastFace = lastFace;
-            lastFace = face;
-        }
-
-        return string.Join(' ', moves);
+    /// <summary>
+    /// Deterministic WCA Random-State 3x3x3 scramble using a caller-provided seeded <see cref="Random"/>.
+    /// </summary>
+    public static string Generate3x3(Random rng, int maxDepth = 21)
+    {
+        return WcaScrambler3x3.Generate(rng, maxDepth);
     }
 }
 
